@@ -60,23 +60,6 @@ enum class Level(val rawValue: String, val filledSteps: Int) {
     High("High", 3),
 }
 
-/** What the reflection asks about after the motivational messages. Each topic is rated on five steps. */
-enum class ReflectionTopic(val rawValue: String, @StringRes val titleRes: Int) {
-    SelfEsteem("self_esteem", R.string.reflection_topic_self_esteem),
-    FearAndWorry("fear_and_worry", R.string.reflection_topic_fear_and_worry),
-    HappinessAndHope("happiness_and_hope", R.string.reflection_topic_happiness_and_hope),
-    Stress("stress", R.string.reflection_topic_stress),
-}
-
-/** From 1 (much worse) through 3 (the same) to 5 (much better). The number is what goes into the CSV. */
-enum class ReflectionRating(val rawValue: Int, @StringRes val titleRes: Int) {
-    MuchWorse(1, R.string.reflection_rating_1),
-    SlightlyWorse(2, R.string.reflection_rating_2),
-    Same(3, R.string.reflection_rating_3),
-    SlightlyBetter(4, R.string.reflection_rating_4),
-    MuchBetter(5, R.string.reflection_rating_5),
-}
-
 /** Message categories returned by the pipeline, in the order the deck shows them. */
 enum class MessageCategoryStyle(@StringRes val titleRes: Int) {
     Validation(R.string.message_category_validation),
@@ -95,16 +78,33 @@ enum class MessageCategoryStyle(@StringRes val titleRes: Int) {
 
         /** Validation, reframing, action, then anything else; pipeline order within a category. */
         fun ordered(messages: List<PredictionResponse.Message>): List<PredictionResponse.Message> =
-            messages.withIndex()
-                .sortedWith(compareBy({ of(it.value.category).ordinal }, { it.index }))
-                .map { it.value }
+            orderedIndices(messages).map { messages[it] }
+
+        /** The positions in [messages] in the order of [ordered], so the deck can report which message was rated. */
+        fun orderedIndices(messages: List<PredictionResponse.Message>): List<Int> =
+            messages.indices.sortedWith(compareBy({ of(messages[it].category).ordinal }, { it }))
     }
 }
 
-/** Shown in place of a failed analysis. Port of `AnalysisError`. */
-enum class AnalysisError(@StringRes val messageRes: Int) {
+/** How the participant took one motivational message: a swipe right is a like, a swipe left a dislike. */
+enum class MessageReaction(val rawValue: String) {
+    Like("like"),
+    Dislike("dislike"),
+}
+
+/**
+ * Shown in place of a failed analysis. Port of `AnalysisError`. [isOverForToday] errors cannot be retried
+ * until tomorrow; the answers stay saved, so the participant continues from the loading screen then.
+ */
+enum class AnalysisError(@StringRes val messageRes: Int, val isOverForToday: Boolean = false) {
     Offline(R.string.error_server_unreachable),
     ServiceWakingUp(R.string.error_model_loading),
     ServiceBusy(R.string.error_service_busy),
     Unexpected(R.string.error_generic),
+
+    /** This phone already ran [DailyLimit.ANALYSES_PER_DAY] analyses today. */
+    DailyLimitReached(R.string.error_daily_limit, isOverForToday = true),
+
+    /** The Space's daily GPU quota (Hugging Face ZeroGPU) is used up. */
+    DailyQuotaReached(R.string.error_daily_quota, isOverForToday = true),
 }

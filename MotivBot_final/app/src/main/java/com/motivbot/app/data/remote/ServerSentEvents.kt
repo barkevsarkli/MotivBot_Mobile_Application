@@ -105,11 +105,16 @@ class GradioResultReader {
             val element = runCatching { json.parseToJsonElement(payload) }.getOrNull()
             if (element is JsonPrimitive && element.isString) {
                 val message = element.content
-                return if (message.startsWith("404")) MotivBotApiError.Http(404) else MotivBotApiError.InvalidInput(message)
+                return when {
+                    message.startsWith("404") -> MotivBotApiError.Http(404)
+                    message.contains("quota", ignoreCase = true) -> MotivBotApiError.QuotaExceeded
+                    else -> MotivBotApiError.InvalidInput(message)
+                }
             }
             if (element !is JsonObject) return MotivBotApiError.InvalidInput("")
             val message = element.stringOrEmpty("error")
             val title = element.stringOrEmpty("title")
+            // ZeroGPU: "You have exceeded your GPU quota (30s requested vs. 12s left)", title "ZeroGPU quota exceeded".
             if ("$title $message".contains("quota", ignoreCase = true)) return MotivBotApiError.QuotaExceeded
             return MotivBotApiError.InvalidInput(message)
         }

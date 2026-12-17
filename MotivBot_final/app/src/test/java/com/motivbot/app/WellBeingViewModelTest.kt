@@ -6,8 +6,10 @@ import com.motivbot.app.domain.AnswerValue
 import com.motivbot.app.domain.AppScreen
 import com.motivbot.app.domain.MotivBotApiError
 import com.motivbot.app.domain.MotivBotApiException
-import com.motivbot.app.domain.ReflectionRating
-import com.motivbot.app.domain.ReflectionTopic
+import com.motivbot.app.domain.SamAnswers
+import com.motivbot.app.domain.SamDimension
+import com.motivbot.app.domain.SelfEsteemAnswers
+import com.motivbot.app.domain.SelfEsteemItem
 import com.motivbot.app.domain.TestData
 import com.motivbot.app.ui.AnalysisPhase
 import com.motivbot.app.ui.EmotionTextStatus
@@ -73,54 +75,188 @@ class WellBeingViewModelTest {
     }
 
     @Test
-    fun reflectionRatingsAreRecordedInCsv() {
+    fun continuingFromTheMessagesOpensThePostTest() {
+        val viewModel = answeredViewModel(StubService.success(Fixture.response()))
+        // Not before there is a result.
+        viewModel.continueToPostTest()
+        assertFalse(viewModel.isTakingPostTest)
+
+        viewModel.submitForAnalysis()
+        // Rating the messages is optional.
+        viewModel.continueToPostTest()
+        assertTrue(viewModel.isTakingPostTest)
+        assertFalse(viewModel.isCompleted)
+    }
+
+    @Test
+    fun csvHasNoReflectionBlock() {
         val sink = MemoryCsvSink()
         val viewModel = answeredViewModel(StubService.success(Fixture.response()), csvSink = sink)
         viewModel.submitForAnalysis()
         assertTrue(viewModel.hasCsv)
-
-        viewModel.rateReflection(ReflectionTopic.SelfEsteem, ReflectionRating.MuchBetter)
-        viewModel.rateReflection(ReflectionTopic.HappinessAndHope, ReflectionRating.Same)
-        viewModel.rateReflection(ReflectionTopic.Stress, ReflectionRating.MuchWorse)
-
-        assertEquals(ReflectionRating.MuchBetter, viewModel.reflectionRatings[ReflectionTopic.SelfEsteem])
-        assertNull(viewModel.reflectionRatings[ReflectionTopic.FearAndWorry])
-        val csv = sink.csv!!
-        for (part in listOf(
-            "Message category,Relevance,Message\n",
-            "Rating (1 = much worse; 2 = a bit worse; 3 = same; 4 = a bit better; 5 = much better)\n",
-            "\nself_esteem,5\n",
-            "\nfear_and_worry,\n",
-            "\nhappiness_and_hope,3\n",
-            "\nstress,1\n",
-        )) {
-            assertTrue(part, csv.contains(part))
-        }
+        assertFalse(sink.csv!!.contains("Reflection"))
 
         viewModel.restartAssessment()
-        assertTrue(viewModel.reflectionRatings.isEmpty())
         assertNull(sink.csv)
         assertFalse(viewModel.hasCsv)
     }
 
+    // SAM test
+
     @Test
-    fun reflectionNeedsEveryTopicRated() {
-        val viewModel = answeredViewModel(StubService.success(Fixture.response()))
+    fun theEmotionTextNeedsTheWholePreTest() {
+        val viewModel = makeViewModel()
+        assertFalse(viewModel.isPreTestDone)
+        viewModel.ratePreTest(SamDimension.Valence, 2)
+        viewModel.ratePreTest(SamDimension.Arousal, 8)
+        viewModel.finishPreTest()
+        assertFalse(viewModel.isPreTestDone)
+
+        viewModel.emotionText = Fixture.TURKISH_TEXT
+        viewModel.submitEmotionAndProceed()
+        assertEquals(AppScreen.EmotionInput, viewModel.currentScreen)
+
+        viewModel.ratePreTest(SamDimension.Dominance, 5)
+        viewModel.finishPreTest()
+        // The self-esteem items come after the SAM scales and are needed too.
+        assertFalse(viewModel.isPreTestDone)
+        SelfEsteemItem.entries.dropLast(1).forEach { viewModel.ratePreSelfEsteem(it, 4) }
+        viewModel.finishPreTest()
+        assertFalse(viewModel.isPreTestDone)
+        viewModel.submitEmotionAndProceed()
+        assertEquals(AppScreen.EmotionInput, viewModel.currentScreen)
+
+        viewModel.ratePreSelfEsteem(SelfEsteemItem.WorriedAboutLookingFoolish, 2)
+        viewModel.finishPreTest()
+        assertTrue(viewModel.isPreTestDone)
+        viewModel.submitEmotionAndProceed()
+        assertEquals(AppScreen.Questionnaire, viewModel.currentScreen)
+        assertEquals(SamAnswers(valence = 2, arousal = 8, dominance = 5), viewModel.preTest)
+        assertEquals(SelfEsteemAnswers(listOf(4, 4, 4, 4, 4, 2)), viewModel.preSelfEsteem)
+    }
+
+    @Test
+    fun selfEsteemTakesOnlyPointsOneToSeven() {
+        val viewModel = makeViewModel()
+        viewModel.ratePreSelfEsteem(SelfEsteemItem.PleasedWithAppearance, 0)
+        viewModel.ratePreSelfEsteem(SelfEsteemItem.FrustratedAboutPerformance, 8)
+        viewModel.ratePreSelfEsteem(SelfEsteemItem.FeelUnattractive, 7)
+        assertEquals(SelfEsteemAnswers(listOf(null, null, null, 7, null, null)), viewModel.preSelfEsteem)
+    }
+
+    @Test
+    fun onlyTheFirstSelfEsteemItemScoresAsAnswered() {
+        // The scoring notes: Q1 6 -> 6, Q2 8-5 = 3, Q3 8-6 = 2, Q4 8-3 = 5, Q5 8-4 = 4, Q6 8-7 = 1.
+        val answers = Fixture.preSelfEsteem
+        assertEquals(listOf(6, 3, 2, 5, 4, 1), SelfEsteemItem.entries.map(answers::score))
+        assertEquals(21, answers.total)
+        assertEquals(listOf(false, true, true, true, true, true), SelfEsteemItem.entries.map { it.isReversed })
+        assertEquals((1..6).toList(), SelfEsteemItem.entries.map { it.number })
+        // A higher score always means higher self-esteem.
+        assertEquals(42, SelfEsteemAnswers(listOf(7, 1, 1, 1, 1, 1)).total)
+        assertEquals(6, SelfEsteemAnswers(listOf(1, 7, 7, 7, 7, 7)).total)
+        assertNull(SelfEsteemAnswers(listOf(7, 1, 1, 1, 1, null)).total)
+    }
+
+    @Test
+    fun damagedSelfEsteemAnswersAreCleanedUp() {
+        val damaged = SelfEsteemAnswers(listOf(9, 3, 0, 4))
+        assertFalse(damaged.isComplete)
+        assertEquals(SelfEsteemAnswers(listOf(null, 3, null, 4, null, null)), damaged.sanitized())
+        assertEquals(SelfEsteemAnswers(listOf(null, 3, null, 4, null, 5)), damaged.with(SelfEsteemItem.WorriedAboutLookingFoolish, 5))
+        assertTrue(SelfEsteemItem.ANCHOR_VALUES.all { SelfEsteemItem.anchorRes(it) != null })
+        assertNull(SelfEsteemItem.anchorRes(5))
+    }
+
+    @Test
+    fun preTestTakesOnlyPointsOneToNine() {
+        val viewModel = makeViewModel()
+        viewModel.ratePreTest(SamDimension.Valence, 0)
+        viewModel.ratePreTest(SamDimension.Arousal, 10)
+        viewModel.ratePreTest(SamDimension.Dominance, 9)
+        assertEquals(SamAnswers(dominance = 9), viewModel.preTest)
+    }
+
+    @Test
+    fun goingBackFromTheEmotionTextReopensThePreTestWithItsAnswers() {
+        val viewModel = makeViewModel()
+        viewModel.completePreTest()
+        viewModel.ratePreTest(SamDimension.Valence, 9)
+        assertEquals(Fixture.preTest, viewModel.preTest)
+
+        viewModel.reopenPreTest()
+        assertFalse(viewModel.isPreTestDone)
+        viewModel.ratePreTest(SamDimension.Valence, 9)
+        viewModel.finishPreTest()
+        assertEquals(Fixture.preTest.copy(valence = 9), viewModel.preTest)
+
+        // Once the questionnaire has started, the pre-test is closed.
+        viewModel.emotionText = Fixture.TURKISH_TEXT
+        viewModel.submitEmotionAndProceed()
+        viewModel.reopenPreTest()
+        viewModel.ratePreTest(SamDimension.Valence, 1)
+        assertTrue(viewModel.isPreTestDone)
+        assertEquals(9, viewModel.preTest.valence)
+    }
+
+    @Test
+    fun postTestCompletesTheSession() {
+        val sink = MemoryCsvSink()
+        val viewModel = answeredViewModel(StubService.success(Fixture.response()), csvSink = sink)
+        viewModel.completePreTest()
         viewModel.submitForAnalysis()
 
-        viewModel.reflectionText = "Biraz rahatladım"
-        viewModel.rateReflection(ReflectionTopic.SelfEsteem, ReflectionRating.SlightlyBetter)
-        viewModel.rateReflection(ReflectionTopic.FearAndWorry, ReflectionRating.SlightlyWorse)
-        viewModel.rateReflection(ReflectionTopic.HappinessAndHope, ReflectionRating.Same)
-        viewModel.submitReflection()
-        assertFalse(viewModel.canSubmitReflection)
-        assertFalse(viewModel.isCompleted)
+        // Not while the messages are shown.
+        viewModel.ratePostTest(SamDimension.Valence, 7)
+        assertTrue(viewModel.postTest.isEmpty)
 
-        // The note stays optional.
-        viewModel.reflectionText = ""
-        viewModel.rateReflection(ReflectionTopic.Stress, ReflectionRating.MuchBetter)
-        viewModel.submitReflection()
+        viewModel.continueToPostTest()
+        assertTrue(viewModel.isTakingPostTest)
+
+        // Back to the messages, then on again.
+        viewModel.ratePostTest(SamDimension.Valence, 7)
+        viewModel.leavePostTest()
+        assertFalse(viewModel.isTakingPostTest)
+        viewModel.continueToPostTest()
+        assertEquals(7, viewModel.postTest.valence)
+
+        viewModel.finishPostTest()
+        assertFalse(viewModel.isCompleted)
+        viewModel.ratePostTest(SamDimension.Arousal, 2)
+        viewModel.ratePostTest(SamDimension.Dominance, 8)
+        viewModel.finishPostTest()
+        // The self-esteem items still need answers.
+        assertFalse(viewModel.isCompleted)
+        SelfEsteemItem.entries.forEach { viewModel.ratePostSelfEsteem(it, Fixture.postSelfEsteem[it]!!) }
+        viewModel.finishPostTest()
         assertTrue(viewModel.isCompleted)
+        assertFalse(viewModel.isTakingPostTest)
+        assertEquals(Fixture.postSelfEsteem, viewModel.postSelfEsteem)
+
+        val csv = sink.csv!!
+        assertTrue(csv, csv.contains("Before,After\nvalence,4,7\narousal,6,2\ndominance,3,8\n"))
+        assertTrue(csv, csv.contains("\nsse_2,5,3,3,5\n"))
+        assertTrue(csv, csv.endsWith("\nsse_total (6-42),,21,,33\n"))
+        // The blocks the analysis scripts read are still in place, before the SAM block.
+        assertTrue(csv.indexOf("Message category,Relevance,Message") < csv.indexOf("SAM (1-9"))
+
+        viewModel.restartAssessment()
+        assertTrue(viewModel.preTest.isEmpty)
+        assertTrue(viewModel.postTest.isEmpty)
+        assertTrue(viewModel.preSelfEsteem.isEmpty)
+        assertTrue(viewModel.postSelfEsteem.isEmpty)
+        assertFalse(viewModel.isPreTestDone)
+        assertFalse(viewModel.isCompleted)
+    }
+
+    @Test
+    fun samAnchorsLabelTheFiguresOnly() {
+        for (dimension in SamDimension.entries) {
+            assertEquals(5, SamDimension.FIGURE_VALUES.mapNotNull(dimension::anchorRes).distinct().size)
+            for (even in listOf(2, 4, 6, 8)) assertNull(dimension.anchorRes(even))
+            assertNull(dimension.anchorRes(0))
+            assertNull(dimension.anchorRes(11))
+        }
     }
 
     @Test
@@ -139,7 +275,7 @@ class WellBeingViewModelTest {
     fun mapsServiceErrorsToUserFacingErrors() {
         val cases = listOf(
             MotivBotApiError.SpaceStarting to AnalysisError.ServiceWakingUp,
-            MotivBotApiError.QuotaExceeded to AnalysisError.ServiceBusy,
+            MotivBotApiError.QuotaExceeded to AnalysisError.DailyQuotaReached,
             MotivBotApiError.RateLimited to AnalysisError.ServiceBusy,
             MotivBotApiError.Network(MotivBotApiError.NetworkKind.TimedOut) to AnalysisError.Offline,
             MotivBotApiError.Decoding to AnalysisError.Unexpected,
@@ -226,6 +362,7 @@ class WellBeingViewModelTest {
     fun answeringEveryQuestionStartsTheAnalysis() {
         val service = StubService.success(Fixture.response())
         val viewModel = makeViewModel(service = service)
+        viewModel.completePreTest()
         viewModel.emotionText = Fixture.TURKISH_TEXT
         viewModel.submitEmotionAndProceed()
 
@@ -239,11 +376,6 @@ class WellBeingViewModelTest {
         assertEquals(AppScreen.Result, viewModel.currentScreen)
         assertEquals(viewModel.totalQuestions, viewModel.answers.size)
         assertEquals(1, service.sentRequests.size)
-    }
-
-    @Test
-    fun reflectionScaleHasFiveSteps() {
-        assertEquals(listOf(1, 2, 3, 4, 5), ReflectionRating.entries.map { it.rawValue })
     }
 
     // Language lock
@@ -266,6 +398,7 @@ class WellBeingViewModelTest {
     @Test
     fun languageStaysLockedThroughTheQuestionnaireUntilRestart() {
         val viewModel = makeViewModel()
+        viewModel.completePreTest()
         viewModel.emotionText = "Bugün kendimi çok yorgun hissediyorum."
         viewModel.submitEmotionAndProceed()
         assertEquals(AppScreen.Questionnaire, viewModel.currentScreen)
@@ -306,6 +439,7 @@ class WellBeingViewModelTest {
     fun submittingTheFeelingWakesTheSpace() {
         val service = StubService.success(Fixture.response())
         val viewModel = makeViewModel(service = service)
+        viewModel.completePreTest()
         viewModel.emotionText = Fixture.TURKISH_TEXT
         viewModel.submitEmotionAndProceed()
         assertEquals(1, service.prewarmCount)

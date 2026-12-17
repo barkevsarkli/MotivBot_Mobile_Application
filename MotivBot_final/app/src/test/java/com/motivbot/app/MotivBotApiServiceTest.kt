@@ -228,7 +228,7 @@ class MotivBotApiServiceTest {
         val error = expectFailure { makeService(transport).predict(Fixture.validRequest()) {} }
         assertEquals(MotivBotApiError.QuotaExceeded, error)
         assertEquals(1, transport.submitCount)
-        assertEquals(AnalysisError.ServiceBusy, MotivBotApiError.QuotaExceeded.analysisError)
+        assertEquals(AnalysisError.DailyQuotaReached, MotivBotApiError.QuotaExceeded.analysisError)
     }
 
     @Test

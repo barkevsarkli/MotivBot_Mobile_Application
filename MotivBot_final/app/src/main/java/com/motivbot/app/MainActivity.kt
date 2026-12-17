@@ -53,8 +53,10 @@ class MainActivity : ComponentActivity() {
             viewModel.prewarmService()
         }
 
-        // Writes the debounced save right away when the app leaves the foreground.
+        // Writes the debounced save right away when the app leaves the foreground, and counts the day
+        // again when it comes back, as midnight may have passed (the daily limit of analyses).
         lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = viewModel.refreshDailyLimit()
             override fun onStop(owner: LifecycleOwner) = viewModel.flushPendingSave()
         })
 

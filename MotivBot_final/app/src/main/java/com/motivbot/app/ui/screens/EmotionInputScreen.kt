@@ -2,7 +2,6 @@ package com.motivbot.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -65,9 +64,8 @@ import com.motivbot.app.ui.theme.DSSpacing
 @Composable
 fun EmotionInputScreen(viewModel: WellBeingViewModel, onBack: () -> Unit) {
     val focusManager = LocalFocusManager.current
-    val canGoBack = viewModel.canChangeLanguage
-    // Android's back gesture returns to the welcome screen while the language can still change.
-    BackHandler(enabled = canGoBack) {
+    // Back returns to the SAM pre-test, which keeps its answers.
+    BackHandler {
         focusManager.clearFocus()
         onBack()
     }
@@ -75,11 +73,9 @@ fun EmotionInputScreen(viewModel: WellBeingViewModel, onBack: () -> Unit) {
     ScreenScaffold(
         topBar = {
             TopBar(leading = {
-                AnimatedVisibility(canGoBack, enter = fadeIn(DSMotion.standard()), exit = fadeOut(DSMotion.standard())) {
-                    GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_button)) {
-                        focusManager.clearFocus()
-                        onBack()
-                    }
+                GlassIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back_button)) {
+                    focusManager.clearFocus()
+                    onBack()
                 }
             })
         },

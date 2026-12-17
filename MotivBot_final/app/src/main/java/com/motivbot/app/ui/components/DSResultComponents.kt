@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,13 +30,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.HowToReg
@@ -45,18 +44,20 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Umbrella
-import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,25 +74,21 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.motivbot.app.domain.Level
 import com.motivbot.app.domain.MessageCategoryStyle
+import com.motivbot.app.domain.MessageReaction
 import com.motivbot.app.domain.PredictionResponse
-import com.motivbot.app.domain.ReflectionRating
-import com.motivbot.app.domain.ReflectionTopic
 import com.motivbot.app.domain.WellBeingDimension
 import com.motivbot.app.ui.theme.DS
 import com.motivbot.app.ui.theme.DSColors
@@ -121,14 +118,6 @@ val WellBeingDimension.icon: ImageVector
         WellBeingDimension.SelfEsteem -> Icons.Outlined.HowToReg
         WellBeingDimension.PositiveAffect -> Icons.Outlined.AutoAwesome
         WellBeingDimension.NegativeAffect -> Icons.Outlined.Air
-    }
-
-val ReflectionTopic.icon: ImageVector
-    get() = when (this) {
-        ReflectionTopic.SelfEsteem -> Icons.Outlined.HowToReg
-        ReflectionTopic.FearAndWorry -> Icons.Outlined.Umbrella
-        ReflectionTopic.HappinessAndHope -> Icons.Outlined.WbSunny
-        ReflectionTopic.Stress -> Icons.Outlined.Bolt
     }
 
 val MessageCategoryStyle.icon: ImageVector
@@ -235,19 +224,27 @@ private fun CategoryPill(style: MessageCategoryStyle, title: String) {
 
 class MessageDeckStrings(
     val hint: String,
-    val next: String,
+    val like: String,
+    val dislike: String,
     val doneTitle: String,
     val doneBody: String,
     val replay: String,
     val categoryTitle: @Composable (MessageCategoryStyle) -> String,
 )
 
-/** The messages as a stack of slides: swipe either way or tap the arrow for the next one. */
+/**
+ * The messages as a stack of slides. Swiping right means the message was liked, left that it was not.
+ * The directions are physical, also in Persian. The buttons and the TalkBack actions do the same as a
+ * swipe. [onReact] gets the message's place in [messages].
+ */
 @Composable
-fun MessageDeck(messages: List<PredictionResponse.Message>, strings: MessageDeckStrings) {
+fun MessageDeck(
+    messages: List<PredictionResponse.Message>,
+    strings: MessageDeckStrings,
+    onReact: (position: Int, reaction: MessageReaction) -> Unit,
+) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     val reduceMotion = DS.reduceMotion
-    val rtl = DS.isRtl
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -256,12 +253,16 @@ fun MessageDeck(messages: List<PredictionResponse.Message>, strings: MessageDeck
     var isLeaving by remember { mutableStateOf(false) }
     val threshold = with(density) { 110.dp.toPx() }
     val flyDistance = with(density) { 600.dp.toPx() }
+    val currentOnReact by rememberUpdatedState(onReact)
 
     LaunchedEffect(index) { if (index > 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
 
-    fun advance(direction: Float) {
+    fun react(reaction: MessageReaction) {
         if (index >= messages.size || isLeaving) return
         isLeaving = true
+        currentOnReact(index, reaction)
+        // A like flies off to the right, a dislike to the left; with Reduce Motion the card only fades.
+        val direction = if (reaction == MessageReaction.Like) 1f else -1f
         scope.launch {
             coroutineScope {
                 launch { leaveAlpha.animateTo(0f, tween(if (reduceMotion) 200 else 250, easing = FastOutLinearInEasing)) }
@@ -273,9 +274,6 @@ fun MessageDeck(messages: List<PredictionResponse.Message>, strings: MessageDeck
             isLeaving = false
         }
     }
-
-    // Next moves the card towards the leading edge, the way a page turns.
-    fun showNext() = advance(if (rtl) 1f else -1f)
 
     AnimatedContent(
         targetState = index < messages.size,
@@ -307,8 +305,7 @@ fun MessageDeck(messages: List<PredictionResponse.Message>, strings: MessageDeck
                         val dim by animateFloatAsState(1f - depth * 0.3f, DSMotion.soft(), label = "dim")
                         val message = messages[position]
                         val style = MessageCategoryStyle.of(message.category)
-                        MessageCard(
-                            style, strings.categoryTitle(style), message.text, message.author,
+                        Box(
                             Modifier
                                 .matchParentSize()
                                 .graphicsLayer {
@@ -326,47 +323,95 @@ fun MessageDeck(messages: List<PredictionResponse.Message>, strings: MessageDeck
                                 }
                                 .then(
                                     if (isTop) {
-                                        Modifier
-                                            .semantics {
-                                                customActions = listOf(CustomAccessibilityAction(strings.next) { showNext(); true })
+                                        Modifier.pointerInput(index) {
+                                            val tracker = VelocityTracker()
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { tracker.resetTracking() },
+                                                onDragEnd = {
+                                                    val velocity = tracker.calculateVelocity().x
+                                                    val current = offset.value
+                                                    val distance = if (abs(current) > threshold) current else current + velocity * 0.2f
+                                                    if (abs(distance) > threshold) {
+                                                        react(if (distance > 0) MessageReaction.Like else MessageReaction.Dislike)
+                                                    } else {
+                                                        scope.launch { offset.animateTo(0f, DSMotion.soft()) }
+                                                    }
+                                                },
+                                                onDragCancel = { scope.launch { offset.animateTo(0f, DSMotion.soft()) } },
+                                            ) { change, dragAmount ->
+                                                if (isLeaving) return@detectHorizontalDragGestures
+                                                change.consume()
+                                                tracker.addPosition(change.uptimeMillis, change.position)
+                                                scope.launch { offset.snapTo(offset.value + dragAmount) }
                                             }
-                                            .pointerInput(index) {
-                                                val tracker = VelocityTracker()
-                                                detectHorizontalDragGestures(
-                                                    onDragStart = { tracker.resetTracking() },
-                                                    onDragEnd = {
-                                                        val velocity = tracker.calculateVelocity().x
-                                                        val current = offset.value
-                                                        val distance = if (abs(current) > threshold) current else current + velocity * 0.2f
-                                                        if (abs(distance) > threshold) {
-                                                            advance(if (distance > 0) 1f else -1f)
-                                                        } else {
-                                                            scope.launch { offset.animateTo(0f, DSMotion.soft()) }
-                                                        }
-                                                    },
-                                                    onDragCancel = { scope.launch { offset.animateTo(0f, DSMotion.soft()) } },
-                                                ) { change, dragAmount ->
-                                                    if (isLeaving) return@detectHorizontalDragGestures
-                                                    change.consume()
-                                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                                    scope.launch { offset.snapTo(offset.value + dragAmount) }
-                                                }
-                                            }
+                                        }
                                     } else {
                                         Modifier.clearAndSetSemantics { }
                                     },
                                 ),
-                        )
+                        ) {
+                            MessageCard(
+                                style, strings.categoryTitle(style), message.text, message.author,
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (isTop) {
+                                            Modifier.semantics {
+                                                customActions = listOf(
+                                                    CustomAccessibilityAction(strings.like) { react(MessageReaction.Like); true },
+                                                    CustomAccessibilityAction(strings.dislike) { react(MessageReaction.Dislike); true },
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                            if (isTop) ReactionStamp(offset, threshold, Modifier.align(Alignment.TopCenter))
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = DSSpacing.xs), contentAlignment = Alignment.Center) {
-                ProgressDots(count = messages.size, index = index)
-                Box(Modifier.align(Alignment.CenterEnd)) {
-                    NextButton(strings.next) { showNext() }
+            // Dislike on the left and like on the right, as the swipes, also in Persian.
+            val direction = LocalLayoutDirection.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = DSSpacing.xs), contentAlignment = Alignment.Center) {
+                    Box(Modifier.align(Alignment.CenterStart)) {
+                        ReactionButton(Icons.Filled.ThumbDown, strings.dislike, isProminent = false) { react(MessageReaction.Dislike) }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        ProgressDots(count = messages.size, index = index)
+                    }
+                    Box(Modifier.align(Alignment.CenterEnd)) {
+                        ReactionButton(Icons.Filled.ThumbUp, strings.like, isProminent = true) { react(MessageReaction.Like) }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A thumb above the card that shows what the swipe will record, fading in as the card is dragged. */
+@Composable
+private fun ReactionStamp(offset: Animatable<Float, *>, threshold: Float, modifier: Modifier) {
+    val colors = DS.colors
+    val liked by remember { derivedStateOf { offset.value > 0f } }
+    Box(
+        modifier
+            .offset(y = -DSSpacing.m)
+            .graphicsLayer { alpha = (abs(offset.value) / threshold).coerceAtMost(1f) }
+            .size(DSSize.minTap)
+            .background(colors.surface, CircleShape)
+            .border(1.dp, colors.stroke, CircleShape)
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (liked) Icons.Filled.ThumbUp else Icons.Filled.ThumbDown,
+            contentDescription = null,
+            tint = if (liked) colors.steady else colors.textSecondary,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -390,19 +435,21 @@ private fun ProgressDots(count: Int, index: Int) {
     }
 }
 
+/** A large round like or dislike button under the deck. The like button is filled; the dislike button stays quiet. */
 @Composable
-private fun NextButton(label: String, onClick: () -> Unit) {
+private fun ReactionButton(icon: ImageVector, label: String, isProminent: Boolean, onClick: () -> Unit) {
     val colors = DS.colors
     Box(
         Modifier
             .size(64.dp)
             .shadow(6.dp, CircleShape)
-            .background(colors.brand, CircleShape)
+            .background(if (isProminent) colors.brand else colors.surface, CircleShape)
+            .then(if (isProminent) Modifier else Modifier.border(1.dp, colors.stroke, CircleShape))
             .pressable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = colors.onBrand, modifier = Modifier.size(28.dp))
+        Icon(icon, contentDescription = null, tint = if (isProminent) colors.onBrand else colors.textSecondary, modifier = Modifier.size(28.dp))
     }
 }
 
@@ -435,64 +482,6 @@ fun SwipeTip(text: String) {
             Icon(Icons.Outlined.Swipe, contentDescription = null, tint = colors.brand, modifier = Modifier.size(20.dp))
         }
         Text(text, style = DSFont.callout, color = colors.textPrimary, modifier = Modifier.widthIn(max = 240.dp))
-    }
-}
-
-// MARK: - Reflection rating
-
-/** A topic and its five-step scale from "much worse" to "much better". */
-@Composable
-fun ReflectionRatingRow(
-    title: String,
-    icon: ImageVector,
-    ratingTitle: @Composable (ReflectionRating) -> String,
-    selection: ReflectionRating?,
-    onSelect: (ReflectionRating) -> Unit,
-) {
-    val colors = DS.colors
-    val container = RoundedCornerShape(DSRadius.medium)
-    Column(verticalArrangement = Arrangement.spacedBy(DSSpacing.xs)) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(DSSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.semantics(mergeDescendants = true) { heading() },
-        ) {
-            Icon(icon, contentDescription = null, tint = colors.brand, modifier = Modifier.size(20.dp))
-            Text(title, style = DSFont.label, color = colors.textPrimary)
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(colors.surfaceMuted, container)
-                .border(1.dp, colors.stroke, container)
-                .padding(DSSpacing.xxs),
-            horizontalArrangement = Arrangement.spacedBy(DSSpacing.xxs),
-        ) {
-            ReflectionRating.entries.forEach { rating ->
-                val isSelected = selection == rating
-                val fill by animateColorAsState(if (isSelected) colors.brand else Color.Transparent, DSMotion.quick(), label = "rating")
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = DSSize.minTap)
-                        .background(fill, RoundedCornerShape(DSRadius.small))
-                        .pressable(role = Role.RadioButton) { onSelect(rating) }
-                        .semantics { selected = isSelected }
-                        .padding(horizontal = 2.dp, vertical = DSSpacing.xxs),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Long single words (e.g. "Değişmedi") carry a soft hyphen in the strings so they break cleanly.
-                    Text(
-                        ratingTitle(rating),
-                        style = DSFont.caption.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp, hyphens = Hyphens.Auto),
-                        color = if (isSelected) colors.onBrand else colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
     }
 }
 

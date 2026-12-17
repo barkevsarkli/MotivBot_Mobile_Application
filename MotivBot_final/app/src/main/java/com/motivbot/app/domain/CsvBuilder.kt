@@ -4,7 +4,8 @@ import java.util.Locale
 
 /**
  * Port of `WellBeingViewModel.generateCSV()`. Same layout as the iOS export so both apps produce
- * files the analysis scripts read the same way: commas in text become ";" and newlines spaces.
+ * files the analysis scripts read the same way: commas in text become ";" and newlines spaces. Text
+ * that a spreadsheet would run as a formula also opens as plain text (see [cell]).
  */
 object CsvBuilder {
 
@@ -14,26 +15,41 @@ object CsvBuilder {
         prediction: PredictionResponse?,
         request: PredictionRequest?,
         elevatedRisk: Boolean,
-        reflectionRatings: Map<ReflectionTopic, ReflectionRating>,
+        preTest: SamAnswers,
+        postTest: SamAnswers,
+        preSelfEsteem: SelfEsteemAnswers,
+        postSelfEsteem: SelfEsteemAnswers,
         string: (Int) -> String,
     ): String = buildString {
+        appendAnswers(sections, answers, string)
+        if (prediction != null && request != null) appendResult(prediction, request, elevatedRisk)
+        // Last, so the blocks above stay where the analysis scripts expect them.
+        appendSam(preTest, postTest)
+        appendSelfEsteem(preSelfEsteem.sanitized(), postSelfEsteem.sanitized())
+    }
+
+    private fun StringBuilder.appendAnswers(sections: List<TestSection>, answers: List<UserAnswer>, string: (Int) -> String) {
         append("Section,Question,Answer,Score\n")
         for (section in sections) {
-            val sectionTitle = string(section.titleRes).clean()
+            val sectionTitle = cell(string(section.titleRes))
             for (question in section.questions) {
                 val answer = answers.firstOrNull { it.questionId == question.id } ?: continue
-                val questionText = string(question.textRes).clean()
+                val questionText = cell(string(question.textRes))
                 val (answerText, scoreText) = when (val value = answer.answerValue) {
-                    is AnswerValue.Option -> string(value.option.textRes).clean() to "${value.option.value}"
+                    is AnswerValue.Option -> cell(string(value.option.textRes)) to "${value.option.value}"
                     is AnswerValue.Scale -> "${value.value}" to "${value.value}"
-                    is AnswerValue.Text -> value.text.replace("\n", " ").clean() to "N/A"
+                    is AnswerValue.Text -> cell(value.text) to "N/A"
                 }
                 append("$sectionTitle,$questionText,$answerText,$scoreText\n")
             }
         }
+    }
 
-        if (prediction == null || request == null) return@buildString
-
+    private fun StringBuilder.appendResult(
+        prediction: PredictionResponse,
+        request: PredictionRequest,
+        elevatedRisk: Boolean,
+    ) {
         append("\nModel input,Value\n")
         append("Age,${request.age}\n")
         append("Gender,${request.gender.rawValue}\n")
@@ -52,14 +68,44 @@ object CsvBuilder {
 
         append("\nMessage category,Relevance,Message\n")
         for (message in prediction.messages) {
-            append("${message.category},${message.score},${message.text.replace("\n", " ").clean()}\n")
-        }
-
-        append("\nReflection after the messages,Rating (1 = much worse; 2 = a bit worse; 3 = same; 4 = a bit better; 5 = much better)\n")
-        for (topic in ReflectionTopic.entries) {
-            append("${topic.rawValue},${reflectionRatings[topic]?.rawValue?.toString() ?: ""}\n")
+            append("${cell(message.category)},${message.score},${cell(message.text)}\n")
         }
     }
 
-    private fun String.clean() = replace(",", ";")
+    /** One row per scale, before the emotion text and after the messages. Unanswered cells stay empty. */
+    private fun StringBuilder.appendSam(preTest: SamAnswers, postTest: SamAnswers) {
+        append("\nSAM (1-9; valence 1 = very unhappy; arousal 1 = very calm; dominance 1 = no control),Before,After\n")
+        for (dimension in SamDimension.entries) {
+            append("${dimension.rawValue},${preTest[dimension]?.toString() ?: ""},${postTest[dimension]?.toString() ?: ""}\n")
+        }
+    }
+
+    /**
+     * One row per state self-esteem item: the answer as tapped and its score, before and after, then the
+     * totals. Item 1 scores as answered, items 2 to 6 as 8 - answer. Unanswered cells stay empty.
+     */
+    private fun StringBuilder.appendSelfEsteem(pre: SelfEsteemAnswers, post: SelfEsteemAnswers) {
+        append(
+            "\nState self-esteem (BSSES-6; answer 1 = strongly disagree; 4 = neither; 7 = strongly agree; " +
+                "score = answer for item 1 and 8 - answer for items 2-6),Before answer,Before score,After answer,After score\n",
+        )
+        fun value(number: Int?) = number?.toString() ?: ""
+        for (item in SelfEsteemItem.entries) {
+            append("sse_${item.number},${value(pre[item])},${value(pre.score(item))},${value(post[item])},${value(post.score(item))}\n")
+        }
+        append("sse_total (6-42),,${value(pre.total)},,${value(post.total)}\n")
+    }
+
+    /**
+     * One cell of free text: line breaks become spaces and commas ";", so the text stays in its cell.
+     * Excel, Numbers and Google Sheets run a cell that starts with =, +, - or @ (or a tab) as a formula,
+     * which could fetch a web page or run a command when a researcher opens the file. Such a cell gets a
+     * leading apostrophe and opens as the text it is.
+     */
+    fun cell(text: String): String {
+        val flat = text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').replace(",", ";")
+        return if (flat.firstOrNull() in FORMULA_STARTS) "'$flat" else flat
+    }
+
+    private val FORMULA_STARTS = setOf('=', '+', '-', '@', '\t')
 }

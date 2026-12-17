@@ -9,7 +9,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Checks the Turkish (values/) and Persian (values-fa/) strings against each other, the way the iOS
- * Localizable.strings files are kept in step, and the reviewed wording of the reflection scale.
+ * Localizable.strings files are kept in step.
  */
 class StringsTest {
 
@@ -58,19 +58,17 @@ class StringsTest {
         }
     }
 
-    /** The wording requested in the professor's review, in both languages. */
     @Test
-    fun reflectionLabelsUseReviewedWording() {
-        val keys = (1..5).map { "reflection_rating_$it" }
-        assertEquals(
-            listOf("Çok daha kötü", "Biraz daha kötü", "Aynı / Değişmedi", "Biraz daha iyi", "Çok daha iyi"),
-            keys.map { visible(turkish.getValue(it)) },
-        )
-        assertEquals("Mutluluk ve umut", visible(turkish.getValue("reflection_topic_happiness_and_hope")))
-        assertEquals(
-            listOf("خیلی بدتر", "کمی بدتر", "مثل قبل / تغییری نکرده", "کمی بهتر", "خیلی بهتر"),
-            keys.map { visible(persian.getValue(it)) },
-        )
+    fun theReflectionIsGone() {
+        assertTrue(turkish.keys.none { it.startsWith("reflection_") || it == "submit_reflection" })
+    }
+
+    /** The consent says what the sheet holds: the questionnaire answers, but never the emotion text. */
+    @Test
+    fun consentNamesTheQuestionnaireAnswers() {
+        val consent = visible(turkish.getValue("consent_body"))
+        assertTrue(consent.contains("anket sorularına verdiğiniz yanıtlar"))
+        assertTrue(consent.contains("Yazdığınız metin yalnızca analiz için kullanılır ve tabloya kaydedilmez."))
     }
 
     @Test

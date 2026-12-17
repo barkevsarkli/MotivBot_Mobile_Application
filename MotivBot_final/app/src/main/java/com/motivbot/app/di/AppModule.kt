@@ -11,6 +11,8 @@ import com.motivbot.app.data.remote.OkHttpTransport
 import com.motivbot.app.data.remote.PredictionService
 import com.motivbot.app.data.session.FileSessionStore
 import com.motivbot.app.data.session.SessionStore
+import com.motivbot.app.data.upload.ResultUploader
+import com.motivbot.app.data.upload.WorkManagerResultUploader
 import com.motivbot.app.ui.CsvSink
 import com.motivbot.app.ui.WellBeingDependencies
 import com.motivbot.app.ui.export.ExportFiles
@@ -19,6 +21,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Singleton
@@ -54,11 +59,26 @@ object AppModule {
     fun provideSessionStore(@ApplicationContext context: Context): SessionStore =
         FileSessionStore(File(context.noBackupFilesDir, "Assessment"))
 
+    /** Uploads to the study sheet, or nothing when the build has no MOTIVBOT_RESULTS_URL. */
+    @Provides
+    @Singleton
+    fun provideResultUploader(@ApplicationContext context: Context): ResultUploader =
+        if (BuildConfig.MOTIVBOT_RESULTS_URL.isBlank()) {
+            ResultUploader.Disabled
+        } else {
+            WorkManagerResultUploader(
+                context = context,
+                directory = File(context.noBackupFilesDir, "Uploads"),
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            )
+        }
+
     @Provides
     fun provideDependencies(
         service: PredictionService,
         store: SessionStore,
         strings: StringProvider,
+        uploader: ResultUploader,
         @ApplicationContext context: Context,
     ): WellBeingDependencies = WellBeingDependencies(
         service = service,
@@ -68,5 +88,6 @@ object AppModule {
             override fun write(csv: String): Boolean = ExportFiles.writeCsv(context, csv) != null
             override fun delete() = ExportFiles.deleteCsv(context)
         },
+        uploader = uploader,
     )
 }

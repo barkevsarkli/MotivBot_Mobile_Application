@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,8 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.Icon
@@ -37,9 +38,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -47,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.motivbot.app.R
+import com.motivbot.app.domain.AnalysisError
+import com.motivbot.app.domain.DailyLimit
 import com.motivbot.app.ui.AnalysisPhase
 import com.motivbot.app.ui.WellBeingViewModel
 import com.motivbot.app.ui.components.Banner
@@ -70,6 +75,8 @@ private const val TIP_INTERVAL_MILLIS = 6_000L
 fun LoadingScreen(viewModel: WellBeingViewModel) {
     val phase = viewModel.analysisPhase
     val isFailed = phase is AnalysisPhase.Failed
+    // The daily limit or the service's daily quota: retrying cannot help until tomorrow.
+    val isOverForToday = (phase as? AnalysisPhase.Failed)?.error?.isOverForToday == true
     var tipIndex by rememberSaveable { mutableIntStateOf(0) }
     val view = LocalView.current
     val context = LocalContext.current
@@ -85,7 +92,7 @@ fun LoadingScreen(viewModel: WellBeingViewModel) {
     LaunchedEffect(phase) {
         val text = when (phase) {
             AnalysisPhase.ModelWakingUp -> context.getString(R.string.loading_model_starting)
-            is AnalysisPhase.Failed -> context.getString(phase.error.messageRes)
+            is AnalysisPhase.Failed -> context.getString(phase.error.messageRes, DailyLimit.ANALYSES_PER_DAY)
             else -> null
         }
         if (text != null) view.announceForAccessibility(text)
@@ -94,7 +101,7 @@ fun LoadingScreen(viewModel: WellBeingViewModel) {
     ScreenScaffold(
         topBar = { TopBar() },
         bottomBar = {
-            AnimatedVisibility(isFailed, enter = fadeIn(DSMotion.standard()), exit = fadeOut(DSMotion.standard())) {
+            AnimatedVisibility(isFailed && !isOverForToday, enter = fadeIn(DSMotion.standard()), exit = fadeOut(DSMotion.standard())) {
                 BottomActionBar {
                     DSPrimaryButton(stringResource(R.string.retry_button), icon = Icons.Filled.Refresh) { viewModel.submitForAnalysis() }
                 }
@@ -107,19 +114,27 @@ fun LoadingScreen(viewModel: WellBeingViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(DSSpacing.xl))
-            BreathingMark(isFailed)
+            // The sunrise stays for "see you tomorrow"; a cloud marks a failure worth retrying.
+            BreathingMark(isFailed && !isOverForToday)
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(DSSpacing.s)) {
                 Text(
-                    stringResource(if (isFailed) R.string.loading_failed_title else R.string.loading_title),
+                    stringResource(
+                        when {
+                            isOverForToday -> R.string.loading_day_done_title
+                            isFailed -> R.string.loading_failed_title
+                            else -> R.string.loading_title
+                        },
+                    ),
                     style = DSFont.title,
                     color = DS.colors.textPrimary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
-                val subtitle = when (phase) {
-                    AnalysisPhase.ModelWakingUp -> R.string.loading_model_starting
-                    is AnalysisPhase.Failed -> R.string.loading_failed_subtitle
+                val subtitle = when {
+                    isOverForToday -> R.string.loading_day_done_subtitle
+                    phase == AnalysisPhase.ModelWakingUp -> R.string.loading_model_starting
+                    isFailed -> R.string.loading_failed_subtitle
                     else -> R.string.loading_subtitle
                 }
                 AnimatedContent(
@@ -145,7 +160,14 @@ fun LoadingScreen(viewModel: WellBeingViewModel) {
                 when (kind) {
                     StatusKind.Failed -> {
                         val error = (viewModel.analysisPhase as? AnalysisPhase.Failed)?.error
-                        if (error != null) Banner(BannerKind.Notice, stringResource(error.messageRes))
+                        if (error != null) {
+                            val text = if (error == AnalysisError.DailyLimitReached) {
+                                stringResource(error.messageRes, DailyLimit.ANALYSES_PER_DAY)
+                            } else {
+                                stringResource(error.messageRes)
+                            }
+                            Banner(if (error.isOverForToday) BannerKind.Info else BannerKind.Notice, text)
+                        }
                     }
                     StatusKind.WakingUp -> Column(verticalArrangement = Arrangement.spacedBy(DSSpacing.m)) {
                         Banner(BannerKind.Info, stringResource(R.string.loading_waking_banner))
@@ -185,7 +207,9 @@ private fun Tip(index: Int) {
     }
 }
 
-/** Two soft circles that grow and shrink over four seconds, like a slow breath. */
+private val APP_ICON_SIZE = 84.dp
+
+/** Two soft circles that grow and shrink over four seconds, like a slow breath, around the app icon. */
 @Composable
 private fun BreathingMark(isFailed: Boolean) {
     val colors = DS.colors
@@ -224,12 +248,16 @@ private fun BreathingMark(isFailed: Boolean) {
             transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.7f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.7f)) },
             label = "mark",
         ) { failed ->
-            Icon(
-                if (failed) Icons.Outlined.Cloud else Icons.Filled.Eco,
-                contentDescription = null,
-                tint = colors.brand,
-                modifier = Modifier.size(44.dp),
-            )
+            if (failed) {
+                Icon(Icons.Outlined.Cloud, contentDescription = null, tint = colors.brand, modifier = Modifier.size(44.dp))
+            } else {
+                // The app icon (the sunrise; its dark artwork in dark mode), rounded like on the home screen.
+                Image(
+                    painterResource(R.drawable.app_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(APP_ICON_SIZE).clip(RoundedCornerShape(APP_ICON_SIZE * 0.225f)),
+                )
+            }
         }
     }
 }

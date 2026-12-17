@@ -100,7 +100,10 @@ object TestData {
                 Question(
                     id = 2,
                     textRes = R.string.qa_2,
-                    options = options(R.string.qa_2_opt1 to 1, R.string.qa_2_opt2 to 2, R.string.qa_2_opt3 to 3),
+                    // Shown as Female, Male, Prefer not to say. Ids and values keep the order of the strings
+                    // (1 male, 2 female, 3 not specified), so saved sessions and uploads mean the same.
+                    options = options(R.string.qa_2_opt1 to 1, R.string.qa_2_opt2 to 2, R.string.qa_2_opt3 to 3)
+                        .let { (male, female, unspecified) -> listOf(female, male, unspecified) },
                 ),
             ),
         ),

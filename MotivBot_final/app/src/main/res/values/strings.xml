@@ -71,21 +71,6 @@
     <string name="loading_tip_3">Kendinizi dürüstçe ifade ederek cesaret gösterdiniz</string>
     <string name="retry_button">Tekrar Dene</string>
     <string name="result_title">Bugün paylaştıklarınız</string>
-    <string name="reflection_title">Son Düşünce</string>
-    <string name="reflection_question">Bu sözleri okuduktan sonra aşağıdaki konularda kendinizi nasıl hissediyorsunuz?</string>
-    <string name="reflection_topic_self_esteem">Öz saygı</string>
-    <string name="reflection_topic_fear_and_worry">Korku ve endişe</string>
-    <string name="reflection_topic_happiness_and_hope">Mutluluk ve umut</string>
-    <string name="reflection_topic_stress">Stres</string>
-    <string name="reflection_rating_1">Çok daha kötü</string>
-    <string name="reflection_rating_2">Biraz daha kötü</string>
-    <string name="reflection_rating_3">Aynı / Değiş\u00ADmedi</string>
-    <string name="reflection_rating_4">Biraz daha iyi</string>
-    <string name="reflection_rating_5">Çok daha iyi</string>
-    <string name="reflection_required_hint">Oturumu tamamlamak için dört başlığın hepsini değerlendirin.</string>
-    <string name="reflection_optional">Düşüncelerinizi paylaşın (isteğe bağlı)</string>
-    <string name="reflection_placeholder">Düşüncelerinizi buraya yazın...</string>
-    <string name="submit_reflection">Oturumu Tamamla</string>
     <string name="completion_title">Oturum Tamamlandı</string>
     <string name="completion_message">Ruhsal sağlığınız üzerine düşünmeye zaman ayırdığınız için teşekkürler. Unutmayın, öz farkındalığa doğru attığınız her adım, büyümeye doğru atılmış bir adımdır.</string>
     <string name="restart_button">Tekrar Başla</string>
@@ -125,11 +110,12 @@
     <string name="message_category_reframing">Başka bir bakış açısı</string>
     <string name="message_category_action">Küçük bir adım</string>
     <string name="message_category_other">Sizin için</string>
-    <string name="messages_swipe_hint">Diğer sözleri görmek için kartı sağa ya da sola kaydırın veya oka dokunun.</string>
+    <string name="messages_swipe_hint">Beğendiğiniz sözü sağa, beğenmediğinizi sola kaydırın. Alttaki düğmeleri de kullanabilirsiniz.</string>
     <string name="messages_done_title">Tüm sözleri okudunuz</string>
     <string name="messages_done_body">Aşağıda bu sözlerin size nasıl hissettirdiğini paylaşabilirsiniz.</string>
     <string name="messages_replay">Sözleri yeniden gör</string>
-    <string name="message_next">Sonraki söz</string>
+    <string name="message_like">Beğendim</string>
+    <string name="message_dislike">Beğenmedim</string>
     <string name="messages_swipe_info">Kaydırma ipucu</string>
     <string name="error_service_busy">Analiz servisi şu anda çok yoğun. Lütfen birkaç dakika sonra tekrar deneyin.</string>
     <string name="emotion_wrong_language">Lütfen Türkçe yazın. Türkçe karakterler (ç, ğ, ı, ö, ş, ü) kullanmak metninizin doğru anlaşılmasına yardımcı olur.</string>
@@ -141,12 +127,15 @@
     <string name="welcome_tagline">Duygularınıza nazikçe bakmanız için kısa bir değerlendirme.</string>
     <string name="welcome_expect_title">Sizi neler bekliyor</string>
     <string name="welcome_expect_time">Yaklaşık 10 dakika sürer.</string>
-    <string name="welcome_expect_steps">Önce birkaç cümle yazacak, ardından kısa sorulara yanıt vereceksiniz.</string>
-    <string name="welcome_expect_once">Tek seferlik bir değerlendirmedir.</string>
+    <string name="welcome_expect_steps">Önce birkaç kısa soruyla şu anki hâlinizi işaretleyecek, sonra birkaç cümle yazıp kısa sorulara yanıt vereceksiniz.</string>
     <string name="welcome_not_diagnosis">Bu bir tanı değildir; o anki hislerinize nazik bir bakıştır.</string>
     <string name="welcome_language_label">Dil</string>
     <string name="welcome_language_hint">Değerlendirme başladıktan sonra dil değiştirilemez.</string>
     <string name="welcome_start">Başla</string>
+    <string name="consent_title">Verileriniz</string>
+    <string name="consent_body">Bu uygulama bir araştırmanın parçasıdır. Başta ve sonda verdiğiniz duygu durumu ve özsaygı puanları, yaşınız, cinsiyetiniz, anket sorularına verdiğiniz yanıtlar, uygulamanın tahmin ettiği duygu durumu sonuçları, size önerilen motivasyon cümleleri ve bu cümleleri beğenip beğenmediğiniz, araştırmacıların erişebildiği bir Google e-tablosuna kaydedilir. Yazdığınız metin yalnızca analiz için kullanılır ve tabloya kaydedilmez. Adınız, e-postanız veya telefon numaranız alınmaz; her değerlendirme rastgele bir numarayla saklanır. Katılım gönüllüdür.</string>
+    <string name="consent_required_hint">Başlamak için aşağıdaki onay kutusunu işaretleyin.</string>
+    <string name="consent_agree">Okudum; verilerimin bu araştırma için saklanmasını kabul ediyorum.</string>
     <string name="language_name_tr">Türkçe</string>
     <string name="language_name_fa">فارسی</string>
     <string name="theme_switch_to_light">Açık görünüme geç</string>
@@ -181,4 +170,58 @@
     <string name="export_dimensions_title">Bugünkü görünüm</string>
     <string name="export_footer">MotivBot ile oluşturuldu</string>
     <string name="share_chooser_title">Paylaş</string>
+
+    <!-- SAM test (Self-Assessment Manikin), before the emotion text and after the messages. -->
+    <string name="sam_pre_title">Başlamadan önce</string>
+    <string name="sam_pre_body">Şu anki hâlinizi önce üç kısa soruyla işaretleyin. Her soruda size en uygun figüre ya da aralarındaki noktalardan birine dokunun. Doğru ya da yanlış yanıt yoktur.</string>
+    <string name="sam_post_title">Son olarak</string>
+    <string name="sam_post_body">Mesajları okuduktan sonraki hâlinizi aynı sorularla işaretleyin. Şu an nasıl hissettiğinize göre seçin.</string>
+    <string name="sam_valence_title">Mutluluk</string>
+    <string name="sam_valence_question">Şu anda kendinizi nasıl hissediyorsunuz?</string>
+    <string name="sam_valence_1">Çok mutsuz</string>
+    <string name="sam_valence_3">Mutsuz</string>
+    <string name="sam_valence_5">Nötr</string>
+    <string name="sam_valence_7">Mutlu</string>
+    <string name="sam_valence_9">Çok mutlu</string>
+    <string name="sam_arousal_title">Duygusal enerji</string>
+    <string name="sam_arousal_question">Duygusal enerji açısından şu anda kendinizi nasıl hissediyorsunuz?</string>
+    <string name="sam_arousal_1">Çok sakin / uykulu</string>
+    <string name="sam_arousal_3">Sakin</string>
+    <string name="sam_arousal_5">Orta derecede uyanık</string>
+    <string name="sam_arousal_7">Heyecanlı</string>
+    <string name="sam_arousal_9">Çok heyecanlı</string>
+    <string name="sam_dominance_title">Kontrol</string>
+    <string name="sam_dominance_question">İçinde bulunduğunuz durum üzerinde ne kadar kontrolünüz olduğunu hissediyorsunuz?</string>
+    <string name="sam_dominance_1">Hiç kontrol yok</string>
+    <string name="sam_dominance_3">Az kontrol</string>
+    <string name="sam_dominance_5">Orta düzeyde kontrol</string>
+    <string name="sam_dominance_7">Yüksek kontrol</string>
+    <string name="sam_dominance_9">Tam kontrol</string>
+    <string name="sam_between">%1$s ile %2$s arası</string>
+    <string name="sam_hint">Bir figüre ya da aralarındaki noktalardan birine dokunun.</string>
+    <string name="sam_no_selection">Seçim yapılmadı</string>
+
+    <!-- Brief State Self-Esteem Scale (BSSES-6), right after the SAM scales, before and after the messages. -->
+    <string name="sse_title">Özsaygı</string>
+    <string name="sse_body">Şimdi altı kısa ifadeye şu anda ne kadar katıldığınızı 1 (Hiç katılmıyorum) ile 7 (Tamamen katılıyorum) arasında işaretleyin.</string>
+    <string name="sse_1">Şu anda bedenimin görünüşünden memnunum.</string>
+    <string name="sse_2">Performansımla ilgili hayal kırıklığına uğramış veya sarsılmış hissediyorum.</string>
+    <string name="sse_3">Diğer insanların benimle ilgili ne düşündüğü konusunda endişeliyim.</string>
+    <string name="sse_4">Kendimi çekici hissetmiyorum.</string>
+    <string name="sse_5">İşlerimde başarılı olmadığımı hissediyorum.</string>
+    <string name="sse_6">Aptal gibi göründüğümden endişeliyim.</string>
+    <string name="sse_scale_1">Hiç katılmıyorum</string>
+    <string name="sse_scale_4">Ne katılıyorum ne katılmıyorum</string>
+    <string name="sse_scale_7">Tamamen katılıyorum</string>
+    <string name="sse_hint">Size en uygun sayıya dokunun.</string>
+    <string name="continue_to_post_test">Devam Et</string>
+    <string name="complete_session">Oturumu Tamamla</string>
+
+    <!-- Daily limit: analyses per phone per day, and the analysis service's daily quota -->
+    <string name="welcome_daily_allowance">Günde en fazla %1$d kez yapabilirsiniz. Bugün kalan hakkınız: %2$d.</string>
+    <string name="welcome_daily_limit_reached">Bugünkü %1$d analiz hakkınızın hepsini kullandınız. Yarın yeniden başlayabilirsiniz.</string>
+    <string name="loading_day_done_title">Bugünlük bu kadar</string>
+    <string name="loading_day_done_subtitle">Uygulamayı şimdi kapatabilirsiniz; yarın görüşmek üzere.</string>
+    <string name="error_daily_limit">Bugünkü %1$d analiz hakkınızın hepsini kullandınız. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.</string>
+    <string name="error_daily_quota">Bugünlük işlemlerimizi tamamladık: analiz servisi günlük kullanım sınırına ulaştı. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.</string>
 </resources>

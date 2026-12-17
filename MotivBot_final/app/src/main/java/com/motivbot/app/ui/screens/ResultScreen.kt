@@ -4,7 +4,6 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -14,13 +13,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,10 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.Download
@@ -47,18 +42,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -66,8 +57,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.motivbot.app.R
 import com.motivbot.app.domain.MessageCategoryStyle
+import com.motivbot.app.domain.MessageReaction
 import com.motivbot.app.domain.PredictionResponse
-import com.motivbot.app.domain.ReflectionTopic
 import com.motivbot.app.ui.WellBeingViewModel
 import com.motivbot.app.ui.components.DSPrimaryButton
 import com.motivbot.app.ui.components.DSSecondaryButton
@@ -75,15 +66,12 @@ import com.motivbot.app.ui.components.GlassIconButton
 import com.motivbot.app.ui.components.InfoNote
 import com.motivbot.app.ui.components.MessageDeck
 import com.motivbot.app.ui.components.MessageDeckStrings
-import com.motivbot.app.ui.components.ReflectionRatingRow
 import com.motivbot.app.ui.components.ScreenColumn
 import com.motivbot.app.ui.components.ScreenScaffold
 import com.motivbot.app.ui.components.SwipeTip
 import com.motivbot.app.ui.components.TopBar
 import com.motivbot.app.ui.components.dsAppear
-import com.motivbot.app.ui.components.dsCard
 import com.motivbot.app.ui.components.dsGlass
-import com.motivbot.app.ui.components.icon
 import com.motivbot.app.ui.components.pressable
 import com.motivbot.app.ui.export.ExportFiles
 import com.motivbot.app.ui.export.ExportOptionsSheet
@@ -173,17 +161,30 @@ private fun Results(viewModel: WellBeingViewModel) {
         val prediction = viewModel.prediction
         if (prediction != null) {
             // The levels are only in the PDF / image summary, not on this screen.
-            if (prediction.messages.isNotEmpty()) Messages(prediction.messages, Modifier.dsAppear(200))
+            if (prediction.messages.isNotEmpty()) {
+                Messages(prediction.messages, viewModel::reactToMessage, Modifier.dsAppear(200))
+            }
             InfoNote(stringResource(R.string.result_disclaimer), Modifier.padding(horizontal = DSSpacing.xxs).dsAppear(350))
         }
 
-        Reflection(viewModel, Modifier.dsAppear(450))
+        // Opens the post-test (SAM, then state self-esteem), which completes the session. Rating the messages stays optional.
+        DSPrimaryButton(
+            stringResource(R.string.continue_to_post_test),
+            modifier = Modifier.dsAppear(450),
+            icon = Icons.AutoMirrored.Filled.ArrowForward,
+        ) { viewModel.continueToPostTest() }
     }
 }
 
 @Composable
-private fun Messages(messages: List<PredictionResponse.Message>, modifier: Modifier) {
-    val ordered = remember(messages) { MessageCategoryStyle.ordered(messages) }
+private fun Messages(
+    messages: List<PredictionResponse.Message>,
+    onReact: (index: Int, reaction: MessageReaction) -> Unit,
+    modifier: Modifier,
+) {
+    // The deck shows the messages by category; a reaction is stored under the pipeline's index.
+    val order = remember(messages) { MessageCategoryStyle.orderedIndices(messages) }
+    val ordered = remember(messages, order) { order.map { messages[it] } }
     // The swipe tip pops up once by itself; the info button next to the title shows it again.
     var showSwipeTip by remember { mutableStateOf(false) }
     var hasShownSwipeTip by rememberSaveable { mutableStateOf(false) }
@@ -208,13 +209,14 @@ private fun Messages(messages: List<PredictionResponse.Message>, modifier: Modif
             ordered,
             MessageDeckStrings(
                 hint = stringResource(R.string.messages_swipe_hint),
-                next = stringResource(R.string.message_next),
+                like = stringResource(R.string.message_like),
+                dislike = stringResource(R.string.message_dislike),
                 doneTitle = stringResource(R.string.messages_done_title),
                 doneBody = stringResource(R.string.messages_done_body),
                 replay = stringResource(R.string.messages_replay),
                 categoryTitle = { stringResource(it.titleRes) },
             ),
-        )
+        ) { position, reaction -> onReact(order[position], reaction) }
     }
 }
 
@@ -257,98 +259,6 @@ private fun SwipeTipButton(isShown: Boolean, tip: String, label: String, onShown
                 }
             }
         }
-    }
-}
-
-// MARK: - Reflection
-
-@Composable
-private fun Reflection(viewModel: WellBeingViewModel, modifier: Modifier) {
-    val colors = DS.colors
-    val view = LocalView.current
-    val focusManager = LocalFocusManager.current
-    var lastRatings by remember { mutableStateOf(viewModel.reflectionRatings) }
-    LaunchedEffect(viewModel.reflectionRatings) {
-        if (viewModel.reflectionRatings != lastRatings) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        lastRatings = viewModel.reflectionRatings
-    }
-
-    Column(modifier.dsCard(), verticalArrangement = Arrangement.spacedBy(DSSpacing.m)) {
-        Column(verticalArrangement = Arrangement.spacedBy(DSSpacing.xxs)) {
-            Text(
-                stringResource(R.string.reflection_title),
-                style = DSFont.heading,
-                color = colors.textPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(stringResource(R.string.reflection_question), style = DSFont.callout, color = colors.textSecondary)
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(DSSpacing.m)) {
-            ReflectionTopic.entries.forEach { topic ->
-                ReflectionRatingRow(
-                    title = stringResource(topic.titleRes),
-                    icon = topic.icon,
-                    ratingTitle = { stringResource(it.titleRes) },
-                    selection = viewModel.reflectionRatings[topic],
-                ) { rating -> viewModel.rateReflection(topic, rating) }
-            }
-        }
-
-        AnimatedVisibility(!viewModel.canSubmitReflection, enter = fadeIn(DSMotion.quick()), exit = fadeOut(DSMotion.quick())) {
-            Text(stringResource(R.string.reflection_required_hint), style = DSFont.caption, color = colors.textSecondary)
-        }
-
-        NoteField(viewModel.reflectionText, { viewModel.reflectionText = it })
-
-        DSPrimaryButton(
-            stringResource(R.string.submit_reflection),
-            icon = Icons.Filled.Check,
-            enabled = viewModel.canSubmitReflection,
-        ) {
-            focusManager.clearFocus()
-            viewModel.submitReflection()
-        }
-    }
-}
-
-@Composable
-private fun NoteField(text: String, onChange: (String) -> Unit) {
-    val colors = DS.colors
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(DSRadius.medium)
-    val stroke by animateColorAsState(if (focused) colors.brand else colors.stroke, DSMotion.quick(), label = "stroke")
-    val label = stringResource(R.string.reflection_optional)
-    Column(verticalArrangement = Arrangement.spacedBy(DSSpacing.xs)) {
-        Text(label, style = DSFont.caption, color = colors.textSecondary)
-        BasicTextField(
-            value = text,
-            onValueChange = onChange,
-            minLines = 3,
-            maxLines = 6,
-            textStyle = DSFont.body.copy(color = colors.textPrimary),
-            cursorBrush = SolidColor(colors.brand),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = label },
-            decorationBox = { inner ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = DSSize.minTap)
-                        .background(colors.surfaceMuted, shape)
-                        .border(if (focused) 1.5.dp else 1.dp, stroke, shape)
-                        .padding(DSSpacing.s),
-                ) {
-                    if (text.isEmpty()) {
-                        Text(stringResource(R.string.reflection_placeholder), style = DSFont.body, color = colors.textTertiary)
-                    }
-                    inner()
-                }
-            },
-        )
     }
 }
 

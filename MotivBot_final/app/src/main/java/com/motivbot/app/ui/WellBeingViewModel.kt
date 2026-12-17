@@ -15,21 +15,27 @@ import com.motivbot.app.data.session.SavedSession
 import com.motivbot.app.data.session.SessionStore
 import com.motivbot.app.data.session.restore
 import com.motivbot.app.data.session.saved
+import com.motivbot.app.data.upload.ResultUploader
 import com.motivbot.app.domain.AnalysisError
 import com.motivbot.app.domain.AnswerValue
 import com.motivbot.app.domain.AppScreen
 import com.motivbot.app.domain.CsvBuilder
+import com.motivbot.app.domain.DailyLimit
 import com.motivbot.app.domain.MotivBotApiException
 import com.motivbot.app.domain.PipelineLanguage
+import com.motivbot.app.domain.MessageReaction
 import com.motivbot.app.domain.PredictionRequest
 import com.motivbot.app.domain.PredictionRequestBuilder
 import com.motivbot.app.domain.PredictionResponse
 import com.motivbot.app.domain.Question
 import com.motivbot.app.domain.QuestionType
-import com.motivbot.app.domain.ReflectionRating
-import com.motivbot.app.domain.ReflectionTopic
+import com.motivbot.app.domain.ResultRecord
 import com.motivbot.app.domain.ResultSummary
+import com.motivbot.app.domain.SamAnswers
+import com.motivbot.app.domain.SamDimension
 import com.motivbot.app.domain.SectionDisplayMode
+import com.motivbot.app.domain.SelfEsteemAnswers
+import com.motivbot.app.domain.SelfEsteemItem
 import com.motivbot.app.domain.TestData
 import com.motivbot.app.domain.TestSection
 import com.motivbot.app.domain.UserAnswer
@@ -40,6 +46,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.util.UUID
 import javax.inject.Inject
 
 /** Writes and removes the shared CSV (SurveyAnswers.csv). */
@@ -55,9 +63,12 @@ class WellBeingDependencies(
     val store: SessionStore,
     val strings: StringProvider,
     val csvSink: CsvSink,
+    val uploader: ResultUploader = ResultUploader.Disabled,
     val localization: LocalizationManager = LocalizationManager(),
     val saveDelayMillis: Long = 500,
     val now: () -> Long = System::currentTimeMillis,
+    /** The time zone that decides when a day starts, for the daily limit. */
+    val zone: () -> ZoneId = ZoneId::systemDefault,
 )
 
 /** A saved, unfinished assessment the UI can offer to continue. */
@@ -93,13 +104,51 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     private val store = dependencies.store
     private val strings = dependencies.strings
     private val csvSink = dependencies.csvSink
+    private val uploader = dependencies.uploader
     private val saveDelayMillis = dependencies.saveDelayMillis
     private val now = dependencies.now
+    private val zone = dependencies.zone
     val localization = dependencies.localization
 
     val sections: List<TestSection> = TestData.sections
 
     var currentScreen by mutableStateOf(AppScreen.EmotionInput)
+        private set
+
+    /**
+     * When the participant agreed, on the welcome screen, to their results being stored in the study
+     * sheet (epoch ms). Starting needs it, and nothing is uploaded without it.
+     */
+    var consentedAt by mutableStateOf<Long?>(null)
+        private set
+
+    val hasConsented: Boolean get() = consentedAt != null
+
+    // The pre-test and post-test: the SAM scales (Self-Assessment Manikin), then the state self-esteem
+    // items (BSSES-6). Taken before the emotion text and again after the messages.
+
+    /** The SAM scales, answered after the welcome screen, before the emotion text. */
+    var preTest by mutableStateOf(SamAnswers())
+        private set
+
+    /** The state self-esteem items, answered right after the SAM scales of the pre-test. */
+    var preSelfEsteem by mutableStateOf(SelfEsteemAnswers())
+        private set
+
+    /** True once the participant moved on from the pre-test to the emotion text. */
+    var isPreTestDone by mutableStateOf(false)
+        private set
+
+    /** The SAM scales after the messages. With [postSelfEsteem] it completes the session. */
+    var postTest by mutableStateOf(SamAnswers())
+        private set
+
+    /** The state self-esteem items after the messages, right after the SAM scales. */
+    var postSelfEsteem by mutableStateOf(SelfEsteemAnswers())
+        private set
+
+    /** True from leaving the messages until the post-test completes the session. */
+    var isTakingPostTest by mutableStateOf(false)
         private set
 
     private var emotionTextState by mutableStateOf("")
@@ -140,6 +189,13 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         private set
     private var resultDateMillis by mutableStateOf<Long?>(null)
 
+    /**
+     * The result's row in the study sheet. Random, so a row cannot be traced to a person. The UI also
+     * keys the result screen's saved state by it.
+     */
+    var sessionId: String? = null
+        private set
+
     /** Shows the support card: PHQ-9 item 9 above "not at all", or a likely presence of depression in the text. */
     var elevatedRisk by mutableStateOf(false)
         private set
@@ -148,9 +204,8 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     var resumableSession by mutableStateOf<ResumableSession?>(null)
         private set
 
-    // Reflection
-    var reflectionText by mutableStateOf("")
-    var reflectionRatings by mutableStateOf<Map<ReflectionTopic, ReflectionRating>>(emptyMap())
+    /** Like or dislike per message, keyed by the message's place in [PredictionResponse.messages]. */
+    var messageReactions by mutableStateOf<Map<Int, MessageReaction>>(emptyMap())
         private set
     var isCompleted by mutableStateOf(false)
         private set
@@ -164,8 +219,18 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     private var analysisJob: Job? = null
     private var sessionStartedAt: Long? = null
 
+    /** When this phone's analyses reached a result today (and later, if the clock was set back). */
+    private var analysisTimes: List<Long> = emptyList()
+
+    /** How many more analyses this phone may run today; see [DailyLimit]. */
+    var analysesLeftToday by mutableIntStateOf(DailyLimit.ANALYSES_PER_DAY)
+        private set
+
     init {
+        analysisTimes = store.loadAnalysisTimes()
+        refreshDailyLimit()
         restoreSavedState()
+        uploader.retryPending()
     }
 
     // MARK: - Derived state
@@ -228,6 +293,10 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
 
     val canProceedEmotion: Boolean get() = emotionTextStatus == EmotionTextStatus.Valid
 
+    /** Every SAM scale and every state self-esteem item has an answer. */
+    val isPreTestComplete: Boolean get() = preTest.isComplete && preSelfEsteem.isComplete
+    val isPostTestComplete: Boolean get() = postTest.isComplete && postSelfEsteem.isComplete
+
     val canProceedQuestion: Boolean
         get() {
             val section = currentSection ?: return false
@@ -249,10 +318,19 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         return freeTextAnswer.trim().toIntOrNull()?.takeIf { it in range }
     }
 
+    // MARK: - Consent
+
+    /** Only on the first screen, before the assessment starts. */
+    fun setConsent(given: Boolean) {
+        if (currentScreen != AppScreen.EmotionInput || answers.isNotEmpty()) return
+        consentedAt = if (given) consentedAt ?: now() else null
+        scheduleSave()
+    }
+
     // MARK: - Navigation
 
     fun submitEmotionAndProceed() {
-        if (!canProceedEmotion) return
+        if (!canProceedEmotion || !isPreTestComplete) return
         localization.lock()
         currentScreen = AppScreen.Questionnaire
         scheduleSave()
@@ -389,7 +467,10 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         prediction = prediction,
         request = submittedRequest,
         elevatedRisk = elevatedRisk,
-        reflectionRatings = reflectionRatings,
+        preTest = preTest,
+        postTest = postTest,
+        preSelfEsteem = preSelfEsteem,
+        postSelfEsteem = postSelfEsteem,
         string = { strings.getString(localization.currentLanguage, it) },
     )
 
@@ -407,6 +488,12 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         if (analysisPhase.isInProgress) return
         prediction = null
         submittedRequest = null
+        // The answers stay saved, so the participant can send them tomorrow.
+        refreshDailyLimit()
+        if (analysesLeftToday == 0) {
+            analysisPhase = AnalysisPhase.Failed(AnalysisError.DailyLimitReached)
+            return
+        }
         val request = try {
             PredictionRequestBuilder.build(emotionText, answers).also { it.validate() }
         } catch (_: Exception) {
@@ -447,15 +534,41 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         val date = now()
         resultDateMillis = date
         elevatedRisk = isElevatedRisk(response, request)
+        val id = UUID.randomUUID().toString()
+        sessionId = id
+        recordAnalysis(date)
         saveCsv()
         analysisPhase = AnalysisPhase.Idle
         saveJob?.cancel()
         saveJob = null
         store.deleteSession()
         store.saveResult(
-            SavedResult(language = localization.currentLanguage, completedAt = date, prediction = response, elevatedRisk = elevatedRisk),
+            SavedResult(
+                language = localization.currentLanguage,
+                completedAt = date,
+                prediction = response,
+                elevatedRisk = elevatedRisk,
+                sessionId = id,
+                consentedAt = consentedAt,
+            ),
         )
+        if (consentedAt != null) uploader.enqueue(ResultRecord.result(id, date, request, response, answers, preTest, preSelfEsteem))
         currentScreen = AppScreen.Result
+    }
+
+    // MARK: - Daily limit
+
+    /** Counts the day again; call when the app returns to the foreground, as midnight may have passed. */
+    fun refreshDailyLimit() {
+        val time = now()
+        analysisTimes = DailyLimit.pruned(analysisTimes, time, zone())
+        analysesLeftToday = DailyLimit.remainingToday(analysisTimes, time, zone())
+    }
+
+    private fun recordAnalysis(time: Long) {
+        analysisTimes = DailyLimit.pruned(analysisTimes + time, time, zone())
+        store.saveAnalysisTimes(analysisTimes)
+        refreshDailyLimit()
     }
 
     // MARK: - Save & resume
@@ -474,6 +587,10 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         pendingSession = null
         resumableSession = null
         sessionStartedAt = session.startedAt
+        consentedAt = session.consentedAt
+        preTest = session.preTest.sanitized()
+        preSelfEsteem = session.preSelfEsteem.sanitized()
+        isPreTestDone = isPreTestComplete
         localization.lock(session.language)
         emotionText = session.emotionText
         answers = restored
@@ -506,7 +623,12 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
             val restored = session.answers.mapNotNull { it.restore(sections) }
             val positionIsValid = session.sectionIndex in sections.indices &&
                 session.questionIndex in sections[session.sectionIndex].questions.indices
-            if (restored.size == session.answers.size && positionIsValid) {
+            // Sessions saved before consent was asked (app 2.0) start over, so nobody skips the consent. So do
+            // sessions past the emotion text without a full pre-test: every SAM scale and every state
+            // self-esteem item (sessions saved before these were asked).
+            val hasPreTest = session.stage == SavedSession.Stage.EmotionInput ||
+                (session.preTest.sanitized().isComplete && session.preSelfEsteem.sanitized().isComplete)
+            if (restored.size == session.answers.size && positionIsValid && session.consentedAt != null && hasPreTest) {
                 pendingSession = session to restored
                 resumableSession = ResumableSession(
                     language = session.language,
@@ -523,6 +645,8 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         prediction = result.prediction
         resultDateMillis = result.completedAt
         elevatedRisk = result.elevatedRisk
+        sessionId = result.sessionId
+        consentedAt = result.consentedAt
         currentScreen = AppScreen.Result
     }
 
@@ -543,7 +667,7 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
 
     private fun saveSessionNow() {
         if (pendingSession != null || prediction != null) return
-        if (emotionText.isBlank() && answers.isEmpty()) {
+        if (emotionText.isBlank() && answers.isEmpty() && preTest.isEmpty && preSelfEsteem.isEmpty) {
             sessionStartedAt = null
             store.deleteSession()
             return
@@ -564,27 +688,100 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
                 sectionIndex = currentSectionIndex,
                 questionIndex = currentQuestionIndex,
                 startedAt = startedAt,
+                consentedAt = consentedAt,
+                preTest = preTest,
+                preSelfEsteem = preSelfEsteem,
             ),
         )
     }
 
-    // MARK: - Reflection
+    // MARK: - Messages
 
-    /** Records how the user feels about one topic and rewrites the CSV so the rating is shared with the results. */
-    fun rateReflection(topic: ReflectionTopic, rating: ReflectionRating) {
-        reflectionRatings = reflectionRatings + (topic to rating)
+    /**
+     * Records a swipe on a message card. [index] is the message's place in [PredictionResponse.messages],
+     * not in the deck. Seeing the messages again and swiping replaces the earlier choice.
+     */
+    fun reactToMessage(index: Int, reaction: MessageReaction) {
+        val count = prediction?.messages?.size ?: return
+        // Fixed while the post-test is open; going back to the messages opens them again.
+        if (index !in 0 until count || isCompleted || isTakingPostTest) return
+        messageReactions = messageReactions + (index to reaction)
+    }
+
+    /**
+     * Leaves the messages for the post-test and uploads the likes, which the sheet adds to the result's
+     * row. Uploading now keeps them if the participant leaves during the post-test. Coming back from the
+     * post-test and continuing again uploads the new likes over the old ones.
+     */
+    fun continueToPostTest() {
+        if (prediction == null || isCompleted || isTakingPostTest) return
+        isTakingPostTest = true
+        val id = sessionId ?: return
+        if (consentedAt == null) return
+        val messageCount = prediction?.messages?.size ?: 0
+        uploader.enqueue(ResultRecord.reactions(id, messageReactions, messageCount))
+    }
+
+    // MARK: - Pre-test and post-test (SAM, then state self-esteem)
+
+    /** Only before the emotion text: the pre-test is shown in front of the emotion input screen. */
+    fun ratePreTest(dimension: SamDimension, value: Int) {
+        if (currentScreen != AppScreen.EmotionInput || isPreTestDone) return
+        preTest = preTest.with(dimension, value)
+        scheduleSave()
+    }
+
+    /** A state self-esteem item of the pre-test, 1 (strongly disagree) to 7 (strongly agree). */
+    fun ratePreSelfEsteem(item: SelfEsteemItem, value: Int) {
+        if (currentScreen != AppScreen.EmotionInput || isPreTestDone) return
+        preSelfEsteem = preSelfEsteem.with(item, value)
+        scheduleSave()
+    }
+
+    /** Moves on to the emotion text once every SAM scale and every self-esteem item has an answer. */
+    fun finishPreTest() {
+        if (currentScreen != AppScreen.EmotionInput || !isPreTestComplete) return
+        isPreTestDone = true
+        scheduleSave()
+    }
+
+    /** Back from the emotion text to the pre-test, which keeps its answers. */
+    fun reopenPreTest() {
+        if (currentScreen != AppScreen.EmotionInput) return
+        isPreTestDone = false
+    }
+
+    fun ratePostTest(dimension: SamDimension, value: Int) {
+        if (!isTakingPostTest) return
+        postTest = postTest.with(dimension, value)
         if (prediction != null) saveCsv()
     }
 
-    /** Every topic must be rated; the note stays optional. */
-    val canSubmitReflection: Boolean get() = ReflectionTopic.entries.all { reflectionRatings[it] != null }
-
-    fun submitReflection() {
-        if (!canSubmitReflection) return
-        isCompleted = true
+    fun ratePostSelfEsteem(item: SelfEsteemItem, value: Int) {
+        if (!isTakingPostTest) return
+        postSelfEsteem = postSelfEsteem.with(item, value)
+        if (prediction != null) saveCsv()
     }
 
-    /** Cancels any analysis and deletes the saved session, the last result and the CSV. Unlocks the language. */
+    /** Back from the post-test to the messages. */
+    fun leavePostTest() {
+        isTakingPostTest = false
+    }
+
+    /** Completes the assessment and uploads the post-test, which the sheet adds to the result's row. */
+    fun finishPostTest() {
+        if (!isTakingPostTest || !isPostTestComplete) return
+        isTakingPostTest = false
+        isCompleted = true
+        val id = sessionId ?: return
+        if (consentedAt == null) return
+        uploader.enqueue(ResultRecord.postTest(id, postTest, postSelfEsteem))
+    }
+
+    /**
+     * Cancels any analysis and deletes the saved session, the last result and the CSV. Unlocks the language
+     * and clears the consent, which the next participant gives again. Queued uploads are kept and still sent.
+     */
     fun restartAssessment() {
         analysisJob?.cancel()
         analysisJob = null
@@ -607,12 +804,20 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         answers = emptyList()
         gridAnswers = emptyMap()
         analysisPhase = AnalysisPhase.Idle
+        refreshDailyLimit()
         prediction = null
         submittedRequest = null
         resultDateMillis = null
+        sessionId = null
+        consentedAt = null
+        preTest = SamAnswers()
+        preSelfEsteem = SelfEsteemAnswers()
+        isPreTestDone = false
+        postTest = SamAnswers()
+        postSelfEsteem = SelfEsteemAnswers()
+        isTakingPostTest = false
         elevatedRisk = false
-        reflectionText = ""
-        reflectionRatings = emptyMap()
+        messageReactions = emptyMap()
         isCompleted = false
         hasCsv = false
         localization.unlock()

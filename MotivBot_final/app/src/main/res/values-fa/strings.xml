@@ -71,21 +71,6 @@
     <string name="loading_tip_3">با بیان صادقانه خود، شجاعت نشان دادید</string>
     <string name="retry_button">تلاش مجدد</string>
     <string name="result_title">آنچه امروز به اشتراک گذاشتید</string>
-    <string name="reflection_title">تأمل نهایی</string>
-    <string name="reflection_question">پس از خواندن این جمله‌ها، دربارهٔ موارد زیر چه احساسی دارید؟</string>
-    <string name="reflection_topic_self_esteem">عزت نفس</string>
-    <string name="reflection_topic_fear_and_worry">ترس و نگرانی</string>
-    <string name="reflection_topic_happiness_and_hope">شادی و امید شما</string>
-    <string name="reflection_topic_stress">استرس</string>
-    <string name="reflection_rating_1">خیلی بدتر</string>
-    <string name="reflection_rating_2">کمی بدتر</string>
-    <string name="reflection_rating_3">مثل قبل / تغییری نکرده</string>
-    <string name="reflection_rating_4">کمی بهتر</string>
-    <string name="reflection_rating_5">خیلی بهتر</string>
-    <string name="reflection_required_hint">برای پایان دادن به جلسه، هر چهار مورد را ارزیابی کنید.</string>
-    <string name="reflection_optional">نظرات خود را به اشتراک بگذارید (اختیاری)</string>
-    <string name="reflection_placeholder">تأملات خود را اینجا بنویسید...</string>
-    <string name="submit_reflection">تکمیل جلسه</string>
     <string name="completion_title">جلسه تکمیل شد</string>
     <string name="completion_message">از اینکه وقت گذاشتید و درباره سلامت روان خود تأمل کردید متشکریم. به یاد داشته باشید، هر قدمی که به سمت خودآگاهی برمی‌دارید، قدمی به سمت رشد است.</string>
     <string name="restart_button">شروع مجدد</string>
@@ -125,11 +110,12 @@
     <string name="message_category_reframing">نگاهی دیگر</string>
     <string name="message_category_action">یک قدم کوچک</string>
     <string name="message_category_other">برای شما</string>
-    <string name="messages_swipe_hint">برای دیدن جمله‌های دیگر، کارت را به راست یا چپ بکشید یا روی پیکان بزنید.</string>
+    <string name="messages_swipe_hint">جمله‌ای را که پسندیدید به راست و جمله‌ای را که نپسندیدید به چپ بکشید. می‌توانید از دکمه‌های پایین هم استفاده کنید.</string>
     <string name="messages_done_title">همهٔ جمله‌ها را خواندید</string>
     <string name="messages_done_body">در پایین می‌توانید بگویید این جمله‌ها چه حسی به شما دادند.</string>
     <string name="messages_replay">دیدن دوبارهٔ جمله‌ها</string>
-    <string name="message_next">جملهٔ بعدی</string>
+    <string name="message_like">پسندیدم</string>
+    <string name="message_dislike">نپسندیدم</string>
     <string name="messages_swipe_info">راهنمای کشیدن کارت‌ها</string>
     <string name="error_service_busy">سرویس تحلیل در حال حاضر بسیار شلوغ است. لطفاً چند دقیقه دیگر دوباره تلاش کنید.</string>
     <string name="emotion_wrong_language">لطفاً متن خود را به فارسی بنویسید.</string>
@@ -141,12 +127,15 @@
     <string name="welcome_tagline">یک بررسی کوتاه برای نگاهی آرام به احساسات شما.</string>
     <string name="welcome_expect_title">آنچه پیش رو دارید</string>
     <string name="welcome_expect_time">حدود ۱۰ دقیقه طول می‌کشد.</string>
-    <string name="welcome_expect_steps">ابتدا چند جمله می‌نویسید، سپس به چند پرسش کوتاه پاسخ می‌دهید.</string>
-    <string name="welcome_expect_once">یک بررسی یک‌باره است.</string>
+    <string name="welcome_expect_steps">ابتدا با چند پرسش کوتاه حال الان خود را مشخص می‌کنید، سپس چند جمله می‌نویسید و به چند پرسش کوتاه پاسخ می‌دهید.</string>
     <string name="welcome_not_diagnosis">این یک تشخیص نیست؛ نگاهی آرام به حال این لحظهٔ شماست.</string>
     <string name="welcome_language_label">زبان</string>
     <string name="welcome_language_hint">پس از شروع بررسی، زبان قابل تغییر نیست.</string>
     <string name="welcome_start">شروع</string>
+    <string name="consent_title">داده‌های شما</string>
+    <string name="consent_body">این برنامه بخشی از یک پژوهش است. امتیازهایی که در آغاز و پایان به حال و عزت نفس خود می‌دهید، سن، جنسیت، پاسخ‌های شما به پرسشنامه‌ها، نتایج برآوردشدهٔ حال احساسی شما، جمله‌های انگیزشی پیشنهادشده به شما و پسندیدن یا نپسندیدن آن‌ها در یک صفحه‌گستردهٔ گوگل که پژوهشگران به آن دسترسی دارند ذخیره می‌شود. متنی که می‌نویسید فقط برای تحلیل به کار می‌رود و در جدول ذخیره نمی‌شود. نام، ایمیل یا شمارهٔ تلفن شما گرفته نمی‌شود و هر بررسی با یک شناسهٔ تصادفی ذخیره می‌شود. شرکت در این پژوهش داوطلبانه است.</string>
+    <string name="consent_required_hint">برای شروع، کادر تأیید پایین صفحه را علامت بزنید.</string>
+    <string name="consent_agree">خواندم و با ذخیرهٔ داده‌هایم برای این پژوهش موافقم.</string>
     <string name="language_name_tr">Türkçe</string>
     <string name="language_name_fa">فارسی</string>
     <string name="theme_switch_to_light">تغییر به حالت روشن</string>
@@ -181,4 +170,58 @@
     <string name="export_dimensions_title">نمای امروز</string>
     <string name="export_footer">ساخته‌شده با MotivBot</string>
     <string name="share_chooser_title">اشتراک‌گذاری</string>
+
+    <!-- SAM test (Self-Assessment Manikin), before the emotion text and after the messages. -->
+    <string name="sam_pre_title">پیش از شروع</string>
+    <string name="sam_pre_body">ابتدا حال الان خود را با سه پرسش کوتاه مشخص کنید. در هر پرسش، روی تصویری که بیشتر به حال شما نزدیک است یا یکی از نقطه‌های میان تصویرها بزنید. پاسخ درست یا نادرست وجود ندارد.</string>
+    <string name="sam_post_title">در پایان</string>
+    <string name="sam_post_body">حال خود را پس از خواندن پیام‌ها با همان پرسش‌ها مشخص کنید. بر اساس احساس الان خود انتخاب کنید.</string>
+    <string name="sam_valence_title">شادی</string>
+    <string name="sam_valence_question">الان چه احساسی دارید؟</string>
+    <string name="sam_valence_1">خیلی ناراحت</string>
+    <string name="sam_valence_3">ناراحت</string>
+    <string name="sam_valence_5">خنثی</string>
+    <string name="sam_valence_7">خوشحال</string>
+    <string name="sam_valence_9">خیلی خوشحال</string>
+    <string name="sam_arousal_title">انرژی هیجانی</string>
+    <string name="sam_arousal_question">الان از نظر انرژی هیجانی چه احساسی دارید؟</string>
+    <string name="sam_arousal_1">خیلی آرام / خواب‌آلود</string>
+    <string name="sam_arousal_3">آرام</string>
+    <string name="sam_arousal_5">نسبتاً هوشیار</string>
+    <string name="sam_arousal_7">هیجان‌زده</string>
+    <string name="sam_arousal_9">خیلی هیجان‌زده</string>
+    <string name="sam_dominance_title">کنترل</string>
+    <string name="sam_dominance_question">چقدر احساس می‌کنید بر موقعیت فعلی خود کنترل دارید؟</string>
+    <string name="sam_dominance_1">بدون کنترل</string>
+    <string name="sam_dominance_3">کنترل کم</string>
+    <string name="sam_dominance_5">کنترل متوسط</string>
+    <string name="sam_dominance_7">کنترل زیاد</string>
+    <string name="sam_dominance_9">کنترل کامل</string>
+    <string name="sam_between">بین %1$s و %2$s</string>
+    <string name="sam_hint">روی یک تصویر یا یکی از نقطه‌های میان تصویرها بزنید.</string>
+    <string name="sam_no_selection">انتخاب نشده</string>
+
+    <!-- Brief State Self-Esteem Scale (BSSES-6), right after the SAM scales, before and after the messages. -->
+    <string name="sse_title">عزت نفس</string>
+    <string name="sse_body">اکنون مشخص کنید که در این لحظه چقدر با هر یک از شش جملهٔ کوتاه زیر موافقید، از ۱ (کاملاً مخالفم) تا ۷ (کاملاً موافقم).</string>
+    <string name="sse_1">در حال حاضر از ظاهر بدنم راضی هستم.</string>
+    <string name="sse_2">دربارهٔ عملکردم احساس ناامیدی یا آشفتگی می‌کنم.</string>
+    <string name="sse_3">نگران این هستم که دیگران دربارهٔ من چه فکر می‌کنند.</string>
+    <string name="sse_4">احساس نمی‌کنم جذاب هستم.</string>
+    <string name="sse_5">احساس می‌کنم در کارهایم موفق نیستم.</string>
+    <string name="sse_6">نگرانم که احمق به نظر برسم.</string>
+    <string name="sse_scale_1">کاملاً مخالفم</string>
+    <string name="sse_scale_4">نه موافقم نه مخالفم</string>
+    <string name="sse_scale_7">کاملاً موافقم</string>
+    <string name="sse_hint">روی عددی بزنید که بیشتر به حال شما نزدیک است.</string>
+    <string name="continue_to_post_test">ادامه</string>
+    <string name="complete_session">تکمیل جلسه</string>
+
+    <!-- Daily limit: analyses per phone per day, and the analysis service's daily quota -->
+    <string name="welcome_daily_allowance">می‌توانید روزی حداکثر %1$d بار از آن استفاده کنید. نوبت‌های باقی‌ماندهٔ امروز: %2$d.</string>
+    <string name="welcome_daily_limit_reached">شما امروز از هر %1$d نوبت تحلیل خود استفاده کرده‌اید. فردا می‌توانید دوباره شروع کنید.</string>
+    <string name="loading_day_done_title">برای امروز کافی است</string>
+    <string name="loading_day_done_subtitle">اکنون می‌توانید برنامه را ببندید؛ تا فردا.</string>
+    <string name="error_daily_limit">شما امروز از هر %1$d نوبت تحلیل خود استفاده کرده‌اید. پاسخ‌های شما روی این گوشی ذخیره شده است؛ فردا برنامه را باز کنید و از همان جا ادامه دهید.</string>
+    <string name="error_daily_quota">کارهای امروز را به پایان رساندیم: سرویس تحلیل به سقف استفادهٔ روزانه رسیده است. پاسخ‌های شما روی این گوشی ذخیره شده است؛ فردا برنامه را باز کنید و از همان جا ادامه دهید.</string>
 </resources>

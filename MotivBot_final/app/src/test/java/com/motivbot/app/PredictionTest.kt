@@ -173,6 +173,7 @@ class PredictionResponseTest {
             message("Emotional Validation", "v2"),
         )
         assertEquals(listOf("v1", "v2", "r1", "a1", "o1"), MessageCategoryStyle.ordered(messages).map { it.text })
+        assertEquals(listOf(2, 4, 3, 0, 1), MessageCategoryStyle.orderedIndices(messages))
     }
 }
 

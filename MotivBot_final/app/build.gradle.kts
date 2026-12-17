@@ -24,6 +24,17 @@ fun setting(name: String): String? = localProperties.getProperty(name) ?: System
 val apiBaseUrl: String = setting("MOTIVBOT_API_BASE_URL") ?: "https://flightmaestro-motivbot-pipeline.hf.space"
 
 /**
+ * The Google Apps Script web app that stores each result in the study's Google Sheet, and the shared
+ * token it checks (docs/google-sheets.md). Both are kept in local.properties, not in the repo.
+ * Without a URL the app uploads nothing.
+ */
+val resultsUrl: String = setting("MOTIVBOT_RESULTS_URL")?.trim().orEmpty()
+val resultsToken: String = setting("MOTIVBOT_RESULTS_TOKEN")?.trim().orEmpty()
+if (resultsUrl.isEmpty()) {
+    logger.warn("MOTIVBOT_RESULTS_URL is not set: this build will not upload results to the study sheet.")
+}
+
+/**
  * The release keystore, which is kept outside the repo. Without these settings a release build is
  * left unsigned. See local.properties.example.
  */
@@ -37,12 +48,14 @@ android {
         applicationId = "com.motivbot.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 6
+        versionName = "2.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "MOTIVBOT_API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "MOTIVBOT_RESULTS_URL", "\"$resultsUrl\"")
+        buildConfigField("String", "MOTIVBOT_RESULTS_TOKEN", "\"$resultsToken\"")
 
         // Turkish is the default resource folder (res/values); Persian lives in res/values-fa.
         // Like the iOS app, there is no English UI.
@@ -121,6 +134,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

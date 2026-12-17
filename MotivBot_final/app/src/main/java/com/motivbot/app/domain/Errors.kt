@@ -9,6 +9,11 @@ sealed interface MotivBotApiError {
     /** 502/503/504 while the Space boots. */
     data object SpaceStarting : MotivBotApiError
     data object RateLimited : MotivBotApiError
+
+    /**
+     * The Space runs on Hugging Face ZeroGPU, which gives each caller a daily GPU quota. The app calls it
+     * without an account, so the smallest quota applies; once it is used up, calls fail until it resets.
+     */
     data object QuotaExceeded : MotivBotApiError
     data class InvalidInput(val message: String) : MotivBotApiError
 
@@ -37,7 +42,8 @@ sealed interface MotivBotApiError {
         get() = when (this) {
             Offline, is Network -> AnalysisError.Offline
             SpaceStarting, DeadlineExceeded -> AnalysisError.ServiceWakingUp
-            RateLimited, QuotaExceeded -> AnalysisError.ServiceBusy
+            RateLimited -> AnalysisError.ServiceBusy
+            QuotaExceeded -> AnalysisError.DailyQuotaReached
             is InvalidInput, StreamEnded, Decoding, is Http -> AnalysisError.Unexpected
         }
 }

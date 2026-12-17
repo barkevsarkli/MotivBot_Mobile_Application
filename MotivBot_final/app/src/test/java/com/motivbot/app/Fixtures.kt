@@ -1,5 +1,7 @@
 package com.motivbot.app
 
+import java.time.ZoneId
+import java.time.ZoneOffset
 import com.motivbot.app.core.AppLanguage
 import com.motivbot.app.core.StringProvider
 import com.motivbot.app.data.remote.GradioResultReader
@@ -14,12 +16,17 @@ import com.motivbot.app.data.remote.PredictionService
 import com.motivbot.app.data.session.SavedResult
 import com.motivbot.app.data.session.SavedSession
 import com.motivbot.app.data.session.SessionStore
+import com.motivbot.app.data.upload.ResultUploader
 import com.motivbot.app.domain.AnswerOption
 import com.motivbot.app.domain.AnswerValue
 import com.motivbot.app.domain.MotivBotApiError
 import com.motivbot.app.domain.MotivBotApiException
 import com.motivbot.app.domain.PredictionRequest
 import com.motivbot.app.domain.PredictionResponse
+import com.motivbot.app.domain.SamAnswers
+import com.motivbot.app.domain.SamDimension
+import com.motivbot.app.domain.SelfEsteemAnswers
+import com.motivbot.app.domain.SelfEsteemItem
 import com.motivbot.app.domain.TestData
 import com.motivbot.app.domain.UserAnswer
 import com.motivbot.app.ui.CsvSink
@@ -35,6 +42,7 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import kotlin.coroutines.coroutineContext
@@ -80,6 +88,17 @@ object Fixture {
         ),
         messages = emptyList(),
     )
+
+    /** A complete SAM test: valence 4, arousal 6, dominance 3. */
+    val preTest = SamAnswers(valence = 4, arousal = 6, dominance = 3)
+
+    /** The example from the scoring notes: answers 6 5 6 3 4 7 score 6 3 2 5 4 1, total 21. */
+    val preSelfEsteem = SelfEsteemAnswers(listOf(6, 5, 6, 3, 4, 7))
+
+    /** Answers 7 3 4 2 2 3 score 7 5 4 6 6 5, total 33. */
+    val postSelfEsteem = SelfEsteemAnswers(listOf(7, 3, 4, 2, 2, 3))
+
+    val postTest = SamAnswers(valence = 7, arousal = 5, dominance = 6)
 
     fun validRequest(text: String = "Bugün çok yorgun ve endişeli hissediyorum.") =
         PredictionRequest(text = text, age = 25, gender = PredictionRequest.Gender.Female, phq9Items = phq9, rsesItems = rses)
@@ -216,6 +235,10 @@ class InMemorySessionStore : SessionStore {
     override fun loadResult() = result
     override fun saveResult(result: SavedResult) { this.result = result }
     override fun deleteResult() { result = null }
+
+    var analysisTimes: List<Long> = emptyList()
+    override fun loadAnalysisTimes() = analysisTimes
+    override fun saveAnalysisTimes(times: List<Long>) { analysisTimes = times }
 }
 
 class StubService(results: List<Result<PredictionResponse>>) : PredictionService {
@@ -260,21 +283,60 @@ class MemoryCsvSink : CsvSink {
     }
 }
 
+/** Keeps what the view model uploads. */
+class RecordingUploader : ResultUploader {
+    val records = mutableListOf<JsonObject>()
+    var retryCount = 0
+        private set
+
+    override fun enqueue(record: JsonObject) {
+        records += record
+    }
+
+    override fun retryPending() {
+        retryCount++
+    }
+}
+
 fun makeViewModel(
     service: PredictionService = StubService.failure(MotivBotApiError.Decoding),
     store: SessionStore = InMemorySessionStore(),
     csvSink: CsvSink = MemoryCsvSink(),
+    uploader: ResultUploader = ResultUploader.Disabled,
     now: () -> Long = System::currentTimeMillis,
+    zone: ZoneId = ZoneOffset.UTC,
 ) = WellBeingViewModel(
     WellBeingDependencies(
         service = service,
         store = store,
         strings = FakeStrings,
         csvSink = csvSink,
+        uploader = uploader,
         localization = LocalizationManager(),
         now = now,
+        zone = { zone },
     ),
 )
+
+/** Answers every SAM scale and self-esteem item before the emotion text and moves on, as the pre-test screen does. */
+fun WellBeingViewModel.completePreTest(
+    answers: SamAnswers = Fixture.preTest,
+    selfEsteem: SelfEsteemAnswers = Fixture.preSelfEsteem,
+) {
+    SamDimension.entries.forEach { ratePreTest(it, answers[it]!!) }
+    SelfEsteemItem.entries.forEach { ratePreSelfEsteem(it, selfEsteem[it]!!) }
+    finishPreTest()
+}
+
+/** Answers every SAM scale and self-esteem item after the messages, which completes the session. */
+fun WellBeingViewModel.completePostTest(
+    answers: SamAnswers = Fixture.postTest,
+    selfEsteem: SelfEsteemAnswers = Fixture.postSelfEsteem,
+) {
+    SamDimension.entries.forEach { ratePostTest(it, answers[it]!!) }
+    SelfEsteemItem.entries.forEach { ratePostSelfEsteem(it, selfEsteem[it]!!) }
+    finishPostTest()
+}
 
 /** Runs `viewModelScope` (Dispatchers.Main) on a test dispatcher that starts coroutines eagerly. */
 @OptIn(ExperimentalCoroutinesApi::class)

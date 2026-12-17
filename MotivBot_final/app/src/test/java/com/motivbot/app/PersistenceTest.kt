@@ -6,6 +6,10 @@ import com.motivbot.app.data.session.SavedAnswer
 import com.motivbot.app.data.session.SavedSession
 import com.motivbot.app.domain.AppScreen
 import com.motivbot.app.domain.MotivBotApiError
+import com.motivbot.app.domain.SamAnswers
+import com.motivbot.app.domain.SamDimension
+import com.motivbot.app.domain.SelfEsteemAnswers
+import com.motivbot.app.domain.SelfEsteemItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,6 +37,9 @@ class PersistenceTest {
         sectionIndex = 0,
         questionIndex = 1,
         startedAt = startedAt,
+        consentedAt = startedAt,
+        preTest = Fixture.preTest,
+        preSelfEsteem = Fixture.preSelfEsteem,
     )
 
     @Test
@@ -78,6 +85,8 @@ class PersistenceTest {
         val store = FileSessionStore(directory())
         val first = makeViewModel(store = store)
         first.localization.setLanguage(AppLanguage.Persian)
+        first.setConsent(true)
+        first.completePreTest()
         first.emotionText = Fixture.PERSIAN_TEXT
         first.submitEmotionAndProceed()
         first.freeTextAnswer = "30"
@@ -102,6 +111,75 @@ class PersistenceTest {
         assertEquals(1, relaunched.currentSectionIndex)
         assertEquals(7, relaunched.currentQuestion?.id)
         assertNull(relaunched.resumableSession)
+        assertEquals(Fixture.preTest, relaunched.preTest)
+        assertEquals(Fixture.preSelfEsteem, relaunched.preSelfEsteem)
+        assertTrue(relaunched.isPreTestDone)
+    }
+
+    @Test
+    fun aStartedPreTestIsSavedAndResumed() {
+        val store = InMemorySessionStore()
+        val first = makeViewModel(store = store)
+        first.setConsent(true)
+        first.ratePreTest(SamDimension.Valence, 3)
+        first.flushPendingSave()
+        assertEquals(SamAnswers(valence = 3), store.session?.preTest)
+
+        val relaunched = makeViewModel(store = store)
+        assertNotNull(relaunched.resumableSession)
+        relaunched.continueSession()
+        assertEquals(AppScreen.EmotionInput, relaunched.currentScreen)
+        assertEquals(SamAnswers(valence = 3), relaunched.preTest)
+        // Not all three scales are answered, so the pre-test is shown again.
+        assertFalse(relaunched.isPreTestDone)
+    }
+
+    /** Sessions saved before the SAM test was asked start over, so nobody skips the pre-test. */
+    @Test
+    fun sessionPastTheEmotionTextWithoutPreTestIsDiscarded() {
+        val store = InMemorySessionStore()
+        store.session = session().copy(preTest = SamAnswers(valence = 5))
+
+        val viewModel = makeViewModel(store = store)
+        assertNull(viewModel.resumableSession)
+        assertNull(store.session)
+    }
+
+    /** Sessions saved before the self-esteem items were asked start over too. */
+    @Test
+    fun sessionPastTheEmotionTextWithoutSelfEsteemIsDiscarded() {
+        val store = InMemorySessionStore()
+        store.session = session().copy(preSelfEsteem = SelfEsteemAnswers())
+
+        val viewModel = makeViewModel(store = store)
+        assertNull(viewModel.resumableSession)
+        assertNull(store.session)
+    }
+
+    @Test
+    fun aStartedSelfEsteemPartIsSavedAndResumedWhereItStopped() {
+        val store = InMemorySessionStore()
+        val first = makeViewModel(store = store)
+        first.setConsent(true)
+        SamDimension.entries.forEach { first.ratePreTest(it, Fixture.preTest[it]!!) }
+        first.ratePreSelfEsteem(SelfEsteemItem.PleasedWithAppearance, 6)
+        first.flushPendingSave()
+        assertEquals(SelfEsteemAnswers(listOf(6, null, null, null, null, null)), store.session?.preSelfEsteem)
+
+        val relaunched = makeViewModel(store = store)
+        relaunched.continueSession()
+        assertEquals(Fixture.preTest, relaunched.preTest)
+        assertEquals(6, relaunched.preSelfEsteem[SelfEsteemItem.PleasedWithAppearance])
+        assertFalse(relaunched.isPreTestDone)
+    }
+
+    @Test
+    fun sessionWithAValueOutsideTheScaleIsDiscarded() {
+        val store = InMemorySessionStore()
+        store.session = session().copy(preTest = Fixture.preTest.copy(arousal = 12))
+
+        val viewModel = makeViewModel(store = store)
+        assertNull(viewModel.resumableSession)
     }
 
     @Test

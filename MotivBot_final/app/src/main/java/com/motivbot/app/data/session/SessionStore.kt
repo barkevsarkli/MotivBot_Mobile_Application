@@ -3,6 +3,8 @@ package com.motivbot.app.data.session
 import com.motivbot.app.core.AppLanguage
 import com.motivbot.app.domain.AnswerValue
 import com.motivbot.app.domain.PredictionResponse
+import com.motivbot.app.domain.SamAnswers
+import com.motivbot.app.domain.SelfEsteemAnswers
 import com.motivbot.app.domain.TestSection
 import com.motivbot.app.domain.UserAnswer
 import kotlinx.serialization.KSerializer
@@ -47,9 +49,16 @@ data class SavedSession(
     val questionIndex: Int,
     /** Epoch milliseconds. */
     val startedAt: Long,
+    /** When the participant agreed to their results being stored (epoch ms). Null in sessions saved before consent was asked. */
+    val consentedAt: Long? = null,
+    /** The SAM test before the emotion text. Empty in sessions saved before it was asked. */
+    val preTest: SamAnswers = SamAnswers(),
+    /** The state self-esteem items after the SAM test. Empty in sessions saved before they were asked. */
+    val preSelfEsteem: SelfEsteemAnswers = SelfEsteemAnswers(),
 ) {
     @Serializable
     enum class Stage {
+        /** The pre-test (SAM and state self-esteem) or the emotion text: both come before the questionnaire. */
         @SerialName("emotionInput")
         EmotionInput,
 
@@ -75,6 +84,10 @@ data class SavedResult(
     val completedAt: Long,
     val prediction: PredictionResponse,
     val elevatedRisk: Boolean,
+    /** The row of this result in the study sheet, so a post-test finished after a relaunch joins it. */
+    val sessionId: String? = null,
+    /** Epoch milliseconds; null when no consent was given. */
+    val consentedAt: Long? = null,
 ) {
     companion object {
         const val CURRENT_VERSION = 1
@@ -103,6 +116,18 @@ fun SavedAnswer.restore(sections: List<TestSection>): UserAnswer? {
     return UserAnswer(sectionId, questionId, answerValue)
 }
 
+/** When this phone's analyses reached a result, for [com.motivbot.app.domain.DailyLimit]. */
+@Serializable
+data class SavedUsage(
+    val version: Int = CURRENT_VERSION,
+    /** Epoch milliseconds, oldest first. */
+    val analysedAt: List<Long> = emptyList(),
+) {
+    companion object {
+        const val CURRENT_VERSION = 1
+    }
+}
+
 interface SessionStore {
     /** The saved session, or null if there is none, it expired, or its version is unknown. */
     fun loadSession(): SavedSession?
@@ -111,6 +136,10 @@ interface SessionStore {
     fun loadResult(): SavedResult?
     fun saveResult(result: SavedResult)
     fun deleteResult()
+
+    /** When today's analyses reached a result; kept apart from the session, so a restart does not clear it. */
+    fun loadAnalysisTimes(): List<Long>
+    fun saveAnalysisTimes(times: List<Long>)
 }
 
 /**
@@ -125,6 +154,7 @@ class FileSessionStore(
 
     private val sessionFile get() = File(directory, "session.json")
     private val resultFile get() = File(directory, "result.json")
+    private val usageFile get() = File(directory, "usage.json")
 
     override fun loadSession(): SavedSession? {
         val session = load(sessionFile, SavedSession.CURRENT_VERSION, SavedSession.serializer()) ?: return null
@@ -140,6 +170,9 @@ class FileSessionStore(
     override fun loadResult(): SavedResult? = load(resultFile, SavedResult.CURRENT_VERSION, SavedResult.serializer())
     override fun saveResult(result: SavedResult) = save(result, resultFile, SavedResult.serializer())
     override fun deleteResult() { resultFile.delete() }
+    override fun loadAnalysisTimes(): List<Long> =
+        load(usageFile, SavedUsage.CURRENT_VERSION, SavedUsage.serializer())?.analysedAt ?: emptyList()
+    override fun saveAnalysisTimes(times: List<Long>) = save(SavedUsage(analysedAt = times), usageFile, SavedUsage.serializer())
 
     @Synchronized
     private fun <T> load(file: File, version: Int, serializer: KSerializer<T>): T? {
