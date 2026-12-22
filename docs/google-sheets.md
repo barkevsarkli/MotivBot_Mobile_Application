@@ -133,9 +133,9 @@ keeps it in step with `ResultRecord.kt`, and `node --test google-sheets/test/Cod
 the script accepts all of them and refuses values outside each range. Run both after changing either
 side, then deploy a new version of the script (see step 2).
 
-## Yanıtlar, Özet and Ortalamalar tabs
+## Yanıtlar, Özet, Özet TR / FA and Ortalamalar tabs
 
-The script writes only to **Results**. Three more tabs read from it with formulas, so nobody has to copy
+The script writes only to **Results**. Five more tabs read from it with formulas, so nobody has to copy
 data by hand:
 
 - **Yanıtlar** shows each session whose result was shown (`completed_at` filled), one row each, with every
@@ -156,6 +156,10 @@ data by hand:
   after and their change, the model's level and score for each dimension, and each message with its
   category, score and the participant's like or dislike, and last the language and the comment. It reads Yanıtlar by the
   names in its row 2.
+- **Özet TR** and **Özet FA** are Özet limited to the Turkish and the Persian assessments, with the same
+  columns. Rows without a `language` (app 2.2 to 2.5 did not send it) are sorted by the script of their first
+  message: Arabic letters mean Persian, anything else Turkish. A change to the formula in Özet has to be made
+  in both of these tabs too.
 - **Ortalamalar** summarises Yanıtlar: participants, age and gender, failed attention checks, before and
   after averages for those who did both tests, the questionnaire totals, the model's estimates and the
   share of liked messages. It refers to Yanıtlar by column letter, so adding a column to Yanıtlar means
