@@ -207,6 +207,22 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     /** Like or dislike per message, keyed by the message's place in [PredictionResponse.messages]. */
     var messageReactions by mutableStateOf<Map<Int, MessageReaction>>(emptyMap())
         private set
+
+    private var messageCommentState by mutableStateOf("")
+
+    /** The participant's optional comment on the messages, uploaded with the likes. */
+    var messageComment: String
+        get() = messageCommentState
+        set(value) {
+            if (prediction == null || isCompleted || isTakingPostTest) return
+            val cut = value.take(ResultRecord.MAX_COMMENT_LENGTH)
+            // Never keep half of an emoji.
+            messageCommentState = if (cut.lastOrNull()?.isHighSurrogate() == true) cut.dropLast(1) else cut
+        }
+
+    /** True once a comment was uploaded, so deleting it afterwards clears it in the sheet too. */
+    private var hasUploadedComment = false
+
     var isCompleted by mutableStateOf(false)
         private set
 
@@ -552,7 +568,11 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
                 consentedAt = consentedAt,
             ),
         )
-        if (consentedAt != null) uploader.enqueue(ResultRecord.result(id, date, request, response, answers, preTest, preSelfEsteem))
+        if (consentedAt != null) {
+            uploader.enqueue(
+                ResultRecord.result(id, date, request, response, answers, preTest, preSelfEsteem, localization.currentLanguage),
+            )
+        }
         currentScreen = AppScreen.Result
     }
 
@@ -623,12 +643,13 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
             val restored = session.answers.mapNotNull { it.restore(sections) }
             val positionIsValid = session.sectionIndex in sections.indices &&
                 session.questionIndex in sections[session.sectionIndex].questions.indices
-            // Sessions saved before consent was asked (app 2.0) start over, so nobody skips the consent. So do
-            // sessions past the emotion text without a full pre-test: every SAM scale and every state
+            // Sessions saved before consent was asked (app 2.0), or under an earlier consent text that promised
+            // not to store the emotion text, start over, so nobody skips the consent. So do sessions past the emotion text without a full pre-test: every SAM scale and every state
             // self-esteem item (sessions saved before these were asked).
             val hasPreTest = session.stage == SavedSession.Stage.EmotionInput ||
                 (session.preTest.sanitized().isComplete && session.preSelfEsteem.sanitized().isComplete)
-            if (restored.size == session.answers.size && positionIsValid && session.consentedAt != null && hasPreTest) {
+            val hasConsent = session.consentedAt != null && session.consentVersion == SavedSession.CURRENT_CONSENT_VERSION
+            if (restored.size == session.answers.size && positionIsValid && hasConsent && hasPreTest) {
                 pendingSession = session to restored
                 resumableSession = ResumableSession(
                     language = session.language,
@@ -689,6 +710,7 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
                 questionIndex = currentQuestionIndex,
                 startedAt = startedAt,
                 consentedAt = consentedAt,
+                consentVersion = SavedSession.CURRENT_CONSENT_VERSION,
                 preTest = preTest,
                 preSelfEsteem = preSelfEsteem,
             ),
@@ -709,9 +731,9 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     }
 
     /**
-     * Leaves the messages for the post-test and uploads the likes, which the sheet adds to the result's
+     * Leaves the messages for the post-test and uploads the likes and the comment, which the sheet adds to the result's
      * row. Uploading now keeps them if the participant leaves during the post-test. Coming back from the
-     * post-test and continuing again uploads the new likes over the old ones.
+     * post-test and continuing again uploads the new ones over the old.
      */
     fun continueToPostTest() {
         if (prediction == null || isCompleted || isTakingPostTest) return
@@ -719,7 +741,11 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         val id = sessionId ?: return
         if (consentedAt == null) return
         val messageCount = prediction?.messages?.size ?: 0
-        uploader.enqueue(ResultRecord.reactions(id, messageReactions, messageCount))
+        val comment = messageComment.trim()
+        uploader.enqueue(
+            ResultRecord.reactions(id, messageReactions, messageCount, comment.takeIf { it.isNotEmpty() || hasUploadedComment }),
+        )
+        hasUploadedComment = comment.isNotEmpty()
     }
 
     // MARK: - Pre-test and post-test (SAM, then state self-esteem)
@@ -818,6 +844,8 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
         isTakingPostTest = false
         elevatedRisk = false
         messageReactions = emptyMap()
+        messageCommentState = ""
+        hasUploadedComment = false
         isCompleted = false
         hasCsv = false
         localization.unlock()

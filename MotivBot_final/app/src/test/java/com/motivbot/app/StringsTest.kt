@@ -63,12 +63,15 @@ class StringsTest {
         assertTrue(turkish.keys.none { it.startsWith("reflection_") || it == "submit_reflection" })
     }
 
-    /** The consent says what the sheet holds: the questionnaire answers, but never the emotion text. */
+    /** The consent says what the sheet holds: the questionnaire answers, the texts the participant writes and the language. */
     @Test
-    fun consentNamesTheQuestionnaireAnswers() {
+    fun consentNamesEverythingTheSheetHolds() {
         val consent = visible(turkish.getValue("consent_body"))
         assertTrue(consent.contains("anket sorularına verdiğiniz yanıtlar"))
-        assertTrue(consent.contains("Yazdığınız metin yalnızca analiz için kullanılır ve tabloya kaydedilmez."))
+        assertTrue(consent.contains("duygularınızı anlattığınız metin, kullandığınız dil"))
+        assertTrue(consent.contains("isterseniz yazdığınız yorum"))
+        assertTrue("the emotion text is stored", !consent.contains("kaydedilmez"))
+        assertTrue("the emotion text is stored", !persian.getValue("consent_body").contains("ذخیره نمی‌شود"))
     }
 
     @Test

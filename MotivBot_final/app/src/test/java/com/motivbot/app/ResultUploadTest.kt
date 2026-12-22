@@ -1,5 +1,6 @@
 package com.motivbot.app
 
+import com.motivbot.app.core.AppLanguage
 import com.motivbot.app.data.remote.HttpRequest
 import com.motivbot.app.data.remote.HttpResponse
 import com.motivbot.app.data.remote.HttpTransport
@@ -38,6 +39,7 @@ class ResultRecordTest {
         answers = Fixture.answers(),
         preTest = Fixture.preTest,
         preSelfEsteem = Fixture.preSelfEsteem,
+        language = AppLanguage.Turkish,
     )
 
     private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
@@ -52,7 +54,7 @@ class ResultRecordTest {
                 "sam_post_valence", "sam_post_arousal", "sam_post_dominance",
                 "sse_pre_1", "sse_pre_2", "sse_pre_3", "sse_pre_4", "sse_pre_5", "sse_pre_6", "sse_pre_total",
                 "sse_post_1", "sse_post_2", "sse_post_3", "sse_post_4", "sse_post_5", "sse_post_6", "sse_post_total",
-                "gender", "age",
+                "gender", "age", "emotion_text",
                 "phq9_1", "phq9_2", "phq9_3", "phq9_4", "phq9_5", "phq9_6", "phq9_7", "phq9_8", "phq9_9", "phq9_total",
                 "attention_check",
                 "gad7_1", "gad7_2", "gad7_3", "gad7_4", "gad7_5", "gad7_6", "gad7_7", "gad7_total",
@@ -65,6 +67,7 @@ class ResultRecordTest {
                 "message_1", "message_1_category", "message_1_relevance", "message_1_feedback",
                 "message_2", "message_2_category", "message_2_relevance", "message_2_feedback",
                 "message_3", "message_3_category", "message_3_relevance", "message_3_feedback",
+                "language",
             ),
             record.keys.toList(),
         )
@@ -72,6 +75,8 @@ class ResultRecordTest {
         assertEquals("2026-11-18T11:06:40Z", record.text("completed_at"))
         assertEquals("Female", record.text("gender"))
         assertEquals("25", record.text("age"))
+        assertEquals("Bugün çok yorgun ve endişeli hissediyorum.", record.text("emotion_text"))
+        assertEquals("tr", record.text("language"))
         assertEquals("0.88", record.text("Anxiety_Fear_Worry"))
         assertEquals("High", record.text("Anxiety_Fear_Worry_level"))
         assertEquals("No", record.text("Self_Esteem_Issue_level"))
@@ -112,23 +117,37 @@ class ResultRecordTest {
         }
         val record = ResultRecord.result(
             "id-1", 0, Fixture.validRequest(), Fixture.response().copy(messages = messages), Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem,
+            AppLanguage.Turkish,
         )
         assertEquals(listOf(JsonNull, JsonNull, JsonNull, JsonPrimitive(-3.5)), (1..4).map { record["message_${it}_relevance"] })
         assertEquals(ResultRecord.MAX_CATEGORY_LENGTH, record.text("message_1_category").length)
     }
 
     @Test
-    fun neverHoldsTheEmotionText() {
-        val values = record().values.joinToString()
-        assertFalse(values.contains(Fixture.validRequest().text))
-        assertTrue(record().keys.none { it.contains("text") })
+    fun holdsTheEmotionTextAndTheLanguageOfThePersianAssessment() {
+        val request = Fixture.validRequest(text = Fixture.PERSIAN_TEXT)
+        val record = ResultRecord.result(
+            "id-1", 0, request, Fixture.response(), Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem, AppLanguage.Persian,
+        )
+        assertEquals(Fixture.PERSIAN_TEXT, record.text("emotion_text"))
+        assertEquals("fa", record.text("language"))
+        assertEquals("language", record.keys.last())
+    }
+
+    @Test
+    fun emotionTextStaysWithinTheSheetLimit() {
+        val request = Fixture.validRequest(text = "a".repeat(ResultRecord.MAX_EMOTION_TEXT_LENGTH + 100))
+        val record = ResultRecord.result(
+            "id-1", 0, request, Fixture.response(), Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem, AppLanguage.Turkish,
+        )
+        assertEquals(ResultRecord.MAX_EMOTION_TEXT_LENGTH, record.text("emotion_text").length)
     }
 
     @Test
     fun unansweredItemsStayEmpty() {
         val answers = Fixture.answers().filterNot { it.questionId == 19 }
         val selfEsteem = SelfEsteemAnswers(listOf(6, 5, null, 3, 4, 7))
-        val record = ResultRecord.result("id-1", 0, Fixture.validRequest(), Fixture.response(), answers, SamAnswers(), selfEsteem)
+        val record = ResultRecord.result("id-1", 0, Fixture.validRequest(), Fixture.response(), answers, SamAnswers(), selfEsteem, AppLanguage.Turkish)
         assertEquals(JsonNull, record["gad7_3"])
         assertEquals(JsonNull, record["gad7_total"])
         assertEquals(JsonNull, record["sam_pre_valence"])
@@ -143,7 +162,7 @@ class ResultRecordTest {
         val prediction = Fixture.response().copy(
             emotions = mapOf("Anxiety_Fear_Worry" to 1.2, "Depression_Hopelessness_Sadness" to Double.NaN, "Positive_Affect" to 0.4),
         )
-        val record = ResultRecord.result("id-1", 0, Fixture.validRequest(), prediction, Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem)
+        val record = ResultRecord.result("id-1", 0, Fixture.validRequest(), prediction, Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem, AppLanguage.Turkish)
         assertEquals(JsonNull, record["Anxiety_Fear_Worry"])
         assertEquals(JsonNull, record["Anxiety_Fear_Worry_level"])
         assertEquals(JsonNull, record["Depression_Hopelessness_Sadness"])
@@ -158,13 +177,15 @@ class ResultRecordTest {
         val messages = List(60) { PredictionResponse.Message(text = if (it == 0) long else "m$it", category = "Emotional Validation", score = 1.0) }
         val record = ResultRecord.result(
             "id-1", 0, Fixture.validRequest(), Fixture.response().copy(messages = messages), Fixture.answers(), Fixture.preTest, Fixture.preSelfEsteem,
+            AppLanguage.Turkish,
         )
         assertEquals(ResultRecord.MAX_MESSAGE_LENGTH, record.text("message_1").length)
         assertTrue(record.containsKey("message_50_feedback"))
         assertFalse(record.containsKey("message_51"))
 
         val reactions = ResultRecord.reactions("id-1", mapOf(55 to MessageReaction.Like), messageCount = 60)
-        assertEquals(ResultRecord.MAX_MESSAGES + 1, reactions.size)
+        // The session ID, one column per message and the comment.
+        assertEquals(ResultRecord.MAX_MESSAGES + 2, reactions.size)
     }
 
     @Test
@@ -199,7 +220,7 @@ class ResultRecordTest {
             messageCount = 3,
         )
         assertEquals(
-            listOf("session_id", "message_1_feedback", "message_2_feedback", "message_3_feedback"),
+            listOf("session_id", "message_1_feedback", "message_2_feedback", "message_3_feedback", "message_comment"),
             record.keys.toList(),
         )
         assertEquals(JsonPrimitive("like"), record["message_1_feedback"])
@@ -283,6 +304,9 @@ class ResultUploadViewModelTest {
         assertEquals(1, uploader.records.size)
         val result = uploader.records[0]
         assertEquals("Male", result.text("gender"))
+        // The text as written on the first screen, and the language the assessment was taken in.
+        assertEquals(Fixture.TURKISH_TEXT, result.text("emotion_text"))
+        assertEquals("tr", result.text("language"))
         // The questionnaire answers go with the result.
         assertEquals("2", result.text("phq9_2"))
         assertEquals("2", result.text("gad7_7"))
@@ -347,6 +371,50 @@ class ResultUploadViewModelTest {
         assertNull(viewModel.messageReactions[1])
         viewModel.restartAssessment()
         assertTrue(viewModel.messageReactions.isEmpty())
+    }
+
+    @Test
+    fun theCommentIsUploadedWithTheLikesAndCanBeDeletedAgain() {
+        val uploader = RecordingUploader()
+        val viewModel = finishedViewModel(uploader)
+
+        // Optional: without a comment the column stays empty.
+        viewModel.continueToPostTest()
+        assertEquals(JsonNull, uploader.records.last()["message_comment"])
+        viewModel.messageComment = "too late" // Fixed while the post-test is open.
+        assertEquals("", viewModel.messageComment)
+
+        viewModel.leavePostTest()
+        viewModel.messageComment = "  İkinci söz iyi geldi.\n"
+        viewModel.continueToPostTest()
+        assertEquals("İkinci söz iyi geldi.", uploader.records.last().text("message_comment"))
+        assertEquals(uploader.records[0].text("session_id"), uploader.records.last().text("session_id"))
+
+        viewModel.leavePostTest()
+        viewModel.messageComment = ""
+        viewModel.continueToPostTest()
+        assertEquals(JsonPrimitive(""), uploader.records.last()["message_comment"])
+
+        viewModel.leavePostTest()
+        viewModel.messageComment = "a".repeat(ResultRecord.MAX_COMMENT_LENGTH - 1) + "😀"
+        assertEquals(ResultRecord.MAX_COMMENT_LENGTH - 1, viewModel.messageComment.length)
+        viewModel.restartAssessment()
+        assertEquals("", viewModel.messageComment)
+    }
+
+    @Test
+    fun sessionSavedUnderTheOldConsentTextStartsOver() {
+        val store = InMemorySessionStore()
+        val first = makeViewModel(store = store)
+        first.setConsent(true)
+        first.emotionText = Fixture.TURKISH_TEXT
+        first.flushPendingSave()
+        // The old text said the emotion text is not stored.
+        store.session = store.session!!.copy(consentVersion = 1)
+
+        val second = makeViewModel(store = store)
+        assertNull(second.resumableSession)
+        assertNull(store.session)
     }
 
     @Test

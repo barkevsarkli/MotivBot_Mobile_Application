@@ -237,9 +237,12 @@ fun ScreenScaffold(
     bottomBar: @Composable () -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
     contentModifier: Modifier = Modifier,
+    /** For the whole scaffold, such as `imePadding()` on a screen that has a text field but no bottom bar. */
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.(PaddingValues) -> Unit,
 ) {
     Scaffold(
+        modifier = modifier,
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = topBar,

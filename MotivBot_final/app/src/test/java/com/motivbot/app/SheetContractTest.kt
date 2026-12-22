@@ -1,5 +1,6 @@
 package com.motivbot.app
 
+import com.motivbot.app.core.AppLanguage
 import com.motivbot.app.domain.MessageReaction
 import com.motivbot.app.domain.ResultRecord
 import kotlinx.serialization.json.Json
@@ -36,9 +37,10 @@ class SheetContractTest {
                 answers = Fixture.answers(),
                 preTest = Fixture.preTest,
                 preSelfEsteem = Fixture.preSelfEsteem,
+                language = AppLanguage.Turkish,
             ),
         )
-        put("reactions", ResultRecord.reactions(id, mapOf(0 to MessageReaction.Like, 2 to MessageReaction.Dislike), messageCount = 3))
+        put("reactions", ResultRecord.reactions(id, mapOf(0 to MessageReaction.Like, 2 to MessageReaction.Dislike), messageCount = 3, comment = "İlk söz bana iyi geldi."))
         put("postTest", ResultRecord.postTest(id, Fixture.postTest, Fixture.postSelfEsteem))
     }
 

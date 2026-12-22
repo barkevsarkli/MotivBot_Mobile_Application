@@ -24,6 +24,7 @@
         "sse_post_total": null,
         "gender": "Female",
         "age": 25,
+        "emotion_text": "Bugün çok yorgun ve endişeli hissediyorum.",
         "phq9_1": 1,
         "phq9_2": 2,
         "phq9_3": 1,
@@ -75,13 +76,15 @@
         "message_3": "Korkunun üstesinden gelebilirsin.",
         "message_3_category": "Action-Oriented Encouragement",
         "message_3_relevance": 2.501,
-        "message_3_feedback": null
+        "message_3_feedback": null,
+        "language": "tr"
     },
     "reactions": {
         "session_id": "3f2b8c1e-9a4d-4e6b-8c2a-1d5e7f9a0b3c",
         "message_1_feedback": "like",
         "message_2_feedback": null,
-        "message_3_feedback": "dislike"
+        "message_3_feedback": "dislike",
+        "message_comment": "İlk söz bana iyi geldi."
     },
     "postTest": {
         "session_id": "3f2b8c1e-9a4d-4e6b-8c2a-1d5e7f9a0b3c",

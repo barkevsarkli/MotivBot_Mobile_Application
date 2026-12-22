@@ -2,7 +2,7 @@
 
 The Android app uploads every finished assessment to a Google Sheet owned by the study. It sends one row
 per assessment, keyed by a random `session_id`. The row is written when the result is shown, filled in
-again when the participant leaves the messages (their likes), and once more when they finish the
+again when the participant leaves the messages (their likes and comment), and once more when they finish the
 post-test (SAM and state self-esteem).
 Nothing is uploaded unless the participant ticked the consent box on the welcome screen.
 
@@ -48,15 +48,16 @@ MOTIVBOT_RESULTS_URL=https://script.google.com/macros/s/<deployment id>/exec
 MOTIVBOT_RESULTS_TOKEN=<same value as the TOKEN script property>
 ```
 
-Then raise `versionCode` in `app/build.gradle.kts` and build the APK again (`./gradlew assembleRelease`).
+Then raise `versionCode` in `app/build.gradle.kts` (every time the uploaded columns change, so an old APK
+can be told apart from a new one) and build the APK again (`./gradlew assembleRelease`).
 A build without `MOTIVBOT_RESULTS_URL` prints a warning and uploads nothing. The APK you already sent out
 has no URL in it, so participants need the new APK.
 
 ## What a row holds
 
-Everything the participant answers, except the emotion text, which stays on the phone (it is still in
-the CSV the participant can export). The SAM columns come first, then the state self-esteem columns, each
-before and after side by side.
+Everything the participant answers, including the text in which they describe themselves before the
+questionnaires, and the language the assessment was taken in. The SAM columns come first, then the state
+self-esteem columns, each before and after side by side.
 
 | Columns | Content |
 | --- | --- |
@@ -67,6 +68,7 @@ before and after side by side.
 | `sse_pre_1` … `sse_pre_6`, `sse_pre_total` | The Brief State Self-Esteem Scale (BSSES-6), answered right after the SAM pre-test. The participant answers each item from 1 (strongly disagree) to 7 (strongly agree); the sheet holds the **score**, not the answer: item 1 ("I am pleased with my appearance right now") as answered, items 2–6 (worded negatively) as 8 − answer. So a higher score always means higher self-esteem. The total is the sum of the six scores, 6–42. Example: answers 6, 5, 6, 3, 4, 7 are stored as 6, 3, 2, 5, 4, 1, total 21 |
 | `sse_post_1` … `sse_post_6`, `sse_post_total` | The same scale after the SAM post-test, scored the same way. Subtract `sse_pre_total` to see the change. Empty until the participant finishes the post-test |
 | `gender`, `age` | `Male`, `Female` or `Not specified`, and the age |
+| `emotion_text` | The text the participant wrote about themselves on the first screen, before the PHQ-9, GAD-7 and RSES, as it was sent to the model (spaces at the start and end removed). App 2.1 filled the same column |
 | `phq9_1` … `phq9_9`, `phq9_total` | PHQ-9 answers, 0 (not at all) to 3 (nearly every day), and their total, 0–27 |
 | `attention_check` | The attention check ("answer 'not at all'"): 0 means it was answered correctly |
 | `gad7_1` … `gad7_7`, `gad7_total` | GAD-7 answers, 0 (not at all) to 3 (nearly every day), and their total, 0–21 |
@@ -77,6 +79,8 @@ before and after side by side.
 | `message_1_category`, `message_2_category`, … | The pipeline's category for the message with the same number, e.g. `Emotional Validation`, `Cognitive Reframing`, `Action-Oriented Encouragement` |
 | `message_1_relevance`, `message_2_relevance`, … | The pipeline's score for that message (about 2 to 4; higher means the pipeline found it a better match). App 2.1 filled the same columns |
 | `message_1_feedback`, `message_2_feedback`, … | `like` (swiped right or 👍) or `dislike` (swiped left or 👎) for the message with the same number. Empty if the participant did not rate that message. Sent when the participant moves on to the post-test |
+| `message_comment` | The optional comment the participant wrote under the messages, about all of them together. Sent with the likes. Empty if they wrote nothing |
+| `language` | The language the assessment was taken in: `tr` (Turkish) or `fa` (Persian). The last key of the result upload. App 2.1 filled the same column |
 
 The script adds a key it has not seen before as a new column at the end. If your sheet already has rows
 from an earlier version, the new columns appear on the right instead of at the start; drag them where you
@@ -105,9 +109,10 @@ every record before it writes anything, and refuses the whole record if one colu
   the header row.
 - Each value must be in its range: SAM 1–9, state self-esteem scores 1–7 and totals 6–42, every
   questionnaire answer 0–3, age 18–100, the model's
-  estimates 0–1, `gender`, the levels and `like` / `dislike` from their fixed lists, `session_id` a
-  UUID, `completed_at` a date, at most 50 messages of up to 2000 characters, each category up to 100
-  characters and each message score a number between -100 and 100.
+  estimates 0–1, `gender`, the levels, `like` / `dislike` and `language` (`tr` / `fa`) from their fixed
+  lists, `session_id` a UUID, `completed_at` a date, `emotion_text` up to 5000 characters, `message_comment` up to 2000, at most 50
+  messages of up to 2000 characters, each category up to 100 characters and each message score a number
+  between -100 and 100.
 - `phq9_total`, `gad7_total` and `rses_total` must equal the sum of their answers (RSES with items 3,
   5, 8, 9 and 10 reversed), and `sse_pre_total` / `sse_post_total` the sum of their six scores, so a
   made-up total is refused.
@@ -116,7 +121,8 @@ every record before it writes anything, and refuses the whole record if one colu
 A refused record gets `{"ok": false, "error": "invalid", "field": "<column>"}`, which names the first
 column that failed. The app never sends values outside these ranges: it leaves out a model estimate
 outside 0–1 or a message score beyond ±100, and sends at most 50 messages, each cut to 2000 characters
-(categories to 100).
+(categories to 100). The emotion text is at most 2000 graphemes in the app; it is cut to 5000 characters,
+which only matters for text made almost entirely of emoji or combining marks.
 
 These checks stop junk rows, impossible scores and broken sheets. They cannot tell a careful fake that
 uses valid values from a real participant, so check the attention check and look for odd patterns
@@ -133,20 +139,23 @@ The script writes only to **Results**. Three more tabs read from it with formula
 data by hand:
 
 - **Yanıtlar** shows each session whose result was shown (`completed_at` filled), one row each, with every
-  answer in the order the app asks them: SAM before, self-esteem before, age and gender, PHQ-9, the
+  answer in the order the app asks them: SAM before, self-esteem before, age and gender, the participant's
+  own text about themselves (`emotion_text`), PHQ-9, the
   attention check, GAD-7, RSES, the model's estimates, each message with its category, score and feedback,
   SAM after and self-esteem after. Row 1 holds a Turkish label for each column; row 2 holds the Results
   column it reads, matched by name, so the order of the columns in Results does not matter. A name such as
   `message_1|message_1_text` reads the first column that has a value, which keeps the messages of app 2.1
-  (stored as `message_N_text`). The single formula in A3 fills the table. The last six columns are
-  calculated (keys `fark_*`, `begenilen`, `begenilmeyen`): the change from before to after for the three
-  SAM scales and the self-esteem total, and how many messages the participant liked and disliked. To add a
-  column, add its Results name in row 2 (and a label in row 1) before the calculated columns and widen the
-  `$A$2:$BX$2` range in A3.
+  (stored as `message_N_text`). The single formula in A3 fills the table up to column BY. Then come six
+  calculated columns (keys `fark_*`, `begenilen`, `begenilmeyen`): the change from before to after for the
+  three SAM scales and the self-esteem total, and how many messages the participant liked and disliked.
+  The last two columns, CF and CG, are the `language` of the assessment and the `message_comment`; their own
+  formulas in CF3 and CG3 look them up in Results by the session ID and the name in row 2. To add a column, add its Results name in row 2 (and a label in
+  row 1) before the calculated columns and widen the `$A$2:$BY$2` range in A3.
 - **Özet** has one row per participant with the totals rather than the single answers: age and gender,
-  the PHQ-9, GAD-7 and RSES totals, whether the attention check was passed, SAM and self-esteem before,
+  the participant's own text, the PHQ-9, GAD-7 and RSES totals, whether the attention check was passed, SAM and self-esteem before,
   after and their change, the model's level and score for each dimension, and each message with its
-  category, score and the participant's like or dislike. It reads Yanıtlar by the names in its row 2.
+  category, score and the participant's like or dislike, and last the language and the comment. It reads Yanıtlar by the
+  names in its row 2.
 - **Ortalamalar** summarises Yanıtlar: participants, age and gender, failed attention checks, before and
   after averages for those who did both tests, the questionnaire totals, the model's estimates and the
   share of liked messages. It refers to Yanıtlar by column letter, so adding a column to Yanıtlar means
@@ -157,11 +166,15 @@ Do not type into these tabs: the formulas would stop filling them. Rows in Resul
 
 ## Data protection
 
-The rows contain health data: the model's estimates of anxiety, low mood and self-esteem. Before you share
-the APK:
+The rows contain health data: the model's estimates of anxiety, low mood and self-esteem, and the
+participant's own text about how they feel, which can name people, places or other details that identify
+them. Before you share the APK:
 
 - Have the consent text checked (`consent_body`, `consent_agree` in `res/values/strings.xml` and
-  `res/values-fa/strings.xml`) against the study's ethics approval and KVKK / GDPR requirements.
+  `res/values-fa/strings.xml`) against the study's ethics approval and KVKK / GDPR requirements. It must
+  say that the texts the participant writes are stored in the sheet. Up to app 2.5 it said the emotion text
+  was not stored; since 2.6 it names the text, the language and the comment. When the consent changes what
+  is stored, raise `SavedSession.CURRENT_CONSENT_VERSION`, so unfinished assessments start over and ask again.
 - Share the sheet only with the research team. Do not publish it to the web or share it by link.
 - With random IDs, a participant cannot later ask for their own row to be deleted. If the ethics approval
   requires that, the app would have to show the ID to the participant.

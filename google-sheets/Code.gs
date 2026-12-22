@@ -2,7 +2,7 @@
  * MotivBot study results: a Google Apps Script web app bound to the study's Google Sheet.
  *
  * The Android app POSTs {"token": "...", "record": {...}} when a result is shown, again when the
- * participant leaves the messages (their likes), and once more when the post-test (SAM and state
+ * participant leaves the messages (their likes and comment), and once more when the post-test (SAM and state
  * self-esteem) is finished. All
  * records carry the same session_id, and this script keeps one row per session_id in the "Results" tab,
  * in whichever order they arrive. A new key in a record becomes a new column at the end, so the sheet
@@ -31,6 +31,10 @@ const MESSAGE_NUMBER = '([1-9]|[1-4][0-9]|50)';
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_CATEGORY_LENGTH = 100;
 const MAX_MESSAGE_SCORE = 100;
+/** The text the participant writes about themselves: at most 2000 graphemes in the app, cut to this many characters. */
+const MAX_EMOTION_TEXT_LENGTH = 5000;
+/** The optional comment on the messages. */
+const MAX_COMMENT_LENGTH = 2000;
 
 const DIMENSIONS = [
   'Anxiety_Fear_Worry',
@@ -62,6 +66,9 @@ const RULES = [
   [/^sse_(pre|post)_total$/, integer(6, 42)],
   [/^gender$/, oneOf('Male', 'Female', 'Not specified')],
   [/^age$/, integer(18, 100)],
+  // The text the participant wrote about themselves before the questionnaires, and the app's language.
+  [/^emotion_text$/, (value) => typeof value === 'string' && value.length <= MAX_EMOTION_TEXT_LENGTH],
+  [/^language$/, oneOf('tr', 'fa')],
   // Every questionnaire answer is the value of one of four options, 0 to 3.
   [/^(phq9_[1-9]|attention_check|gad7_[1-7]|rses_([1-9]|10))$/, integer(0, 3)],
   [/^phq9_total$/, integer(0, 27)],
@@ -78,6 +85,8 @@ const RULES = [
     (value) => typeof value === 'number' && isFinite(value) && Math.abs(value) <= MAX_MESSAGE_SCORE,
   ],
   [new RegExp('^message_' + MESSAGE_NUMBER + '_feedback$'), oneOf('like', 'dislike')],
+  // The participant's optional comment on the messages; empty when they deleted it again.
+  [/^message_comment$/, (value) => typeof value === 'string' && value.length <= MAX_COMMENT_LENGTH],
   // Sent by builds that still asked the reflection questions: 1 (much worse) to 5 (much better).
   [/^feedback_(self_esteem|fear_and_worry|happiness_and_hope|stress)$/, integer(1, 5)],
 ];
@@ -237,7 +246,7 @@ function isEmpty(value) {
  * stored as literal text, so a participant's text is never read as a formula, number or date.
  */
 function cell(key, value) {
-  if (typeof value !== 'string') return value;
+  if (typeof value !== 'string' || value === '') return value;
   if (/_at$/.test(key)) {
     const date = new Date(value);
     if (!isNaN(date.getTime())) return date;

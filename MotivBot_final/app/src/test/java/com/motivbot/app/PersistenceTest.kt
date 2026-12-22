@@ -38,6 +38,7 @@ class PersistenceTest {
         questionIndex = 1,
         startedAt = startedAt,
         consentedAt = startedAt,
+        consentVersion = SavedSession.CURRENT_CONSENT_VERSION,
         preTest = Fixture.preTest,
         preSelfEsteem = Fixture.preSelfEsteem,
     )

@@ -116,6 +116,9 @@
     <string name="messages_replay">Sözleri yeniden gör</string>
     <string name="message_like">Beğendim</string>
     <string name="message_dislike">Beğenmedim</string>
+    <string name="message_comment_title">Yorumunuz (isteğe bağlı)</string>
+    <string name="message_comment_hint">Yorumunuz araştırma için kaydedilir. Lütfen adınızı veya iletişim bilgilerinizi yazmayın.</string>
+    <string name="message_comment_placeholder">Bu sözler hakkında ne düşünüyorsunuz?</string>
     <string name="messages_swipe_info">Kaydırma ipucu</string>
     <string name="error_service_busy">Analiz servisi şu anda çok yoğun. Lütfen birkaç dakika sonra tekrar deneyin.</string>
     <string name="emotion_wrong_language">Lütfen Türkçe yazın. Türkçe karakterler (ç, ğ, ı, ö, ş, ü) kullanmak metninizin doğru anlaşılmasına yardımcı olur.</string>
@@ -133,7 +136,7 @@
     <string name="welcome_language_hint">Değerlendirme başladıktan sonra dil değiştirilemez.</string>
     <string name="welcome_start">Başla</string>
     <string name="consent_title">Verileriniz</string>
-    <string name="consent_body">Bu uygulama bir araştırmanın parçasıdır. Başta ve sonda verdiğiniz duygu durumu ve özsaygı puanları, yaşınız, cinsiyetiniz, anket sorularına verdiğiniz yanıtlar, uygulamanın tahmin ettiği duygu durumu sonuçları, size önerilen motivasyon cümleleri ve bu cümleleri beğenip beğenmediğiniz, araştırmacıların erişebildiği bir Google e-tablosuna kaydedilir. Yazdığınız metin yalnızca analiz için kullanılır ve tabloya kaydedilmez. Adınız, e-postanız veya telefon numaranız alınmaz; her değerlendirme rastgele bir numarayla saklanır. Katılım gönüllüdür.</string>
+    <string name="consent_body">Bu uygulama bir araştırmanın parçasıdır. Başta ve sonda verdiğiniz duygu durumu ve özsaygı puanları, duygularınızı anlattığınız metin, kullandığınız dil, yaşınız, cinsiyetiniz, anket sorularına verdiğiniz yanıtlar, uygulamanın tahmin ettiği duygu durumu sonuçları, size önerilen motivasyon cümleleri, bu cümleleri beğenip beğenmediğiniz ve isterseniz yazdığınız yorum, araştırmacıların erişebildiği bir Google e-tablosuna kaydedilir. Yazdığınız metinlerde adınızı veya sizi tanıtacak bilgileri paylaşmayın. Adınız, e-postanız veya telefon numaranız alınmaz; her değerlendirme rastgele bir numarayla saklanır. Katılım gönüllüdür.</string>
     <string name="consent_required_hint">Başlamak için aşağıdaki onay kutusunu işaretleyin.</string>
     <string name="consent_agree">Okudum; verilerimin bu araştırma için saklanmasını kabul ediyorum.</string>
     <string name="language_name_tr">Türkçe</string>

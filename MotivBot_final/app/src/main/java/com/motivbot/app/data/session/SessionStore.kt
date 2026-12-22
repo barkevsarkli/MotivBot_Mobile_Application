@@ -51,6 +51,8 @@ data class SavedSession(
     val startedAt: Long,
     /** When the participant agreed to their results being stored (epoch ms). Null in sessions saved before consent was asked. */
     val consentedAt: Long? = null,
+    /** Which consent text the participant agreed to. 1 in sessions saved before this was recorded. */
+    val consentVersion: Int = 1,
     /** The SAM test before the emotion text. Empty in sessions saved before it was asked. */
     val preTest: SamAnswers = SamAnswers(),
     /** The state self-esteem items after the SAM test. Empty in sessions saved before they were asked. */
@@ -72,6 +74,12 @@ data class SavedSession(
 
     companion object {
         const val CURRENT_VERSION = 1
+
+        /**
+         * Raise it when `consent_body` changes what is stored, so nobody continues under the old text.
+         * 1: the emotion text is not stored. 2: the emotion text, the language and the comment are stored.
+         */
+        const val CURRENT_CONSENT_VERSION = 2
     }
 }
 

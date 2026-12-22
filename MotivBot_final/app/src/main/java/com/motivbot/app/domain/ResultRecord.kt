@@ -1,5 +1,6 @@
 package com.motivbot.app.domain
 
+import com.motivbot.app.core.AppLanguage
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -8,28 +9,37 @@ import java.time.Instant
 
 /**
  * One assessment as a row of the study's Google Sheet: the SAM test and the state self-esteem scale
- * (BSSES-6) before and after the messages first, then gender, age, every questionnaire answer as its
- * score, the five estimated dimensions, and the suggested messages, each with its category, the pipeline's
- * score for it and the participant's like or dislike.
- * The emotion text stays on the phone.
+ * (BSSES-6) before and after the messages first, then gender, age, the text in which the participant
+ * describes themselves (written before the questionnaires), every questionnaire answer as its score, the
+ * five estimated dimensions, the suggested messages, each with its category, the pipeline's score for it
+ * and the participant's like or dislike, and last the language the assessment was taken in (`tr` or `fa`).
  *
- * A result (with the pre-test and the questionnaire) is uploaded when it is shown, the likes when the
- * participant moves on to the post-test, and the post-test when it completes the session. All
+ * A result (with the pre-test and the questionnaire) is uploaded when it is shown, the likes and the
+ * optional comment on the messages when the participant moves on to the post-test, and the post-test when it completes the session. All
  * three carry [SESSION_ID], and the sheet script (google-sheets/Code.gs) merges them into one row. Null
  * values only reserve a column, so an upload never clears values that arrived first.
  *
  * The script refuses a whole record if one value is outside its range, so nothing from the pipeline is
  * sent unchecked: an estimate outside 0-1 or a message score beyond [MAX_MESSAGE_SCORE] is left empty,
  * and only the first [MAX_MESSAGES] messages, cut to [MAX_MESSAGE_LENGTH] characters (categories to
- * [MAX_CATEGORY_LENGTH]), are sent. The app's own answers are in range by construction.
+ * [MAX_CATEGORY_LENGTH]), are sent. The emotion text is cut to [MAX_EMOTION_TEXT_LENGTH] characters,
+ * which a text within the app's limit of 2000 graphemes almost never reaches. The app's own answers are
+ * in range by construction.
  */
 object ResultRecord {
     const val SESSION_ID = "session_id"
+
+    /** The optional comment on the messages as a whole. */
+    const val MESSAGE_COMMENT = "message_comment"
 
     /** The same limits as RULES in google-sheets/Code.gs. */
     const val MAX_MESSAGES = 50
     const val MAX_MESSAGE_LENGTH = 2000
     const val MAX_CATEGORY_LENGTH = 100
+    /** UTF-16 characters. A Persian text of 2000 graphemes is longer than 2000 characters (ZWNJ, diacritics). */
+    const val MAX_EMOTION_TEXT_LENGTH = 5000
+    /** UTF-16 characters. The comment field stops at this length, so nothing typed is lost on upload. */
+    const val MAX_COMMENT_LENGTH = 2000
     /** The pipeline's score for a message is a small number (about 2 to 4); anything beyond this is not sent. */
     const val MAX_MESSAGE_SCORE = 100.0
 
@@ -44,6 +54,7 @@ object ResultRecord {
         answers: List<UserAnswer>,
         preTest: SamAnswers,
         preSelfEsteem: SelfEsteemAnswers,
+        language: AppLanguage,
     ): JsonObject {
         val row = LinkedHashMap<String, JsonElement>()
         row[SESSION_ID] = JsonPrimitive(sessionId)
@@ -58,6 +69,8 @@ object ResultRecord {
 
         row["gender"] = JsonPrimitive(genderLabel(request.gender))
         row["age"] = JsonPrimitive(request.age)
+        // The text the participant wrote about themselves before the questionnaires, as sent to the pipeline.
+        row["emotion_text"] = JsonPrimitive(request.text.take(MAX_EMOTION_TEXT_LENGTH))
 
         // Each answer as the score of the chosen option, then the scale's total.
         putItems(row, "phq9", PredictionRequestBuilder.PHQ9_QUESTION_IDS, answers)
@@ -79,8 +92,8 @@ object ResultRecord {
             row["${dimension.rawValue}_level"] = probability?.let { prediction.level(dimension)?.rawValue }?.let(::JsonPrimitive) ?: JsonNull
         }
 
-        // Last, because the number of messages varies. Each message is followed by its category, the
-        // pipeline's score for it and the column for its like or dislike, which the reactions upload fills.
+        // After the scores, because the number of messages varies. Each message is followed by its category,
+        // the pipeline's score for it and the column for its like or dislike, which the reactions upload fills.
         prediction.messages.take(MAX_MESSAGES).forEachIndexed { index, message ->
             row[messageKey(index)] = JsonPrimitive(message.text.take(MAX_MESSAGE_LENGTH))
             row[messageCategoryKey(index)] = JsonPrimitive(message.category.take(MAX_CATEGORY_LENGTH))
@@ -89,19 +102,28 @@ object ResultRecord {
                 ?.let(::JsonPrimitive) ?: JsonNull
             row[messageFeedbackKey(index)] = JsonNull
         }
+        // The very last column: the language the assessment was taken in.
+        row["language"] = JsonPrimitive(language.tag)
         return JsonObject(row)
     }
 
     /**
      * `like` or `dislike` for each message, keyed by its place in the pipeline's list (the `message_N`
-     * columns). Unrated messages stay empty.
+     * columns). Unrated messages stay empty. Then the participant's comment on the messages: null leaves
+     * the column as it is, an empty text clears a comment uploaded earlier.
      */
-    fun reactions(sessionId: String, reactions: Map<Int, MessageReaction>, messageCount: Int): JsonObject {
+    fun reactions(
+        sessionId: String,
+        reactions: Map<Int, MessageReaction>,
+        messageCount: Int,
+        comment: String? = null,
+    ): JsonObject {
         val row = LinkedHashMap<String, JsonElement>()
         row[SESSION_ID] = JsonPrimitive(sessionId)
         for (index in 0 until minOf(messageCount, MAX_MESSAGES)) {
             row[messageFeedbackKey(index)] = reactions[index]?.rawValue?.let(::JsonPrimitive) ?: JsonNull
         }
+        row[MESSAGE_COMMENT] = comment?.take(MAX_COMMENT_LENGTH)?.let(::JsonPrimitive) ?: JsonNull
         return JsonObject(row)
     }
 

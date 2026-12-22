@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -13,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +22,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Eco
@@ -42,6 +48,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -99,6 +108,8 @@ fun ResultScreen(viewModel: WellBeingViewModel) {
     }
 
     ScreenScaffold(
+        // Keeps the comment field above the keyboard.
+        modifier = Modifier.imePadding(),
         topBar = {
             TopBar(trailing = {
                 AnimatedVisibility(
@@ -163,11 +174,12 @@ private fun Results(viewModel: WellBeingViewModel) {
             // The levels are only in the PDF / image summary, not on this screen.
             if (prediction.messages.isNotEmpty()) {
                 Messages(prediction.messages, viewModel::reactToMessage, Modifier.dsAppear(200))
+                CommentField(viewModel.messageComment, { viewModel.messageComment = it }, Modifier.dsAppear(275))
             }
             InfoNote(stringResource(R.string.result_disclaimer), Modifier.padding(horizontal = DSSpacing.xxs).dsAppear(350))
         }
 
-        // Opens the post-test (SAM, then state self-esteem), which completes the session. Rating the messages stays optional.
+        // Opens the post-test (SAM, then state self-esteem), which completes the session. Rating the messages and the comment stay optional.
         DSPrimaryButton(
             stringResource(R.string.continue_to_post_test),
             modifier = Modifier.dsAppear(450),
@@ -217,6 +229,46 @@ private fun Messages(
                 categoryTitle = { stringResource(it.titleRes) },
             ),
         ) { position, reaction -> onReact(order[position], reaction) }
+    }
+}
+
+/** An optional comment on the messages as a whole; uploaded when the participant continues. */
+@Composable
+private fun CommentField(text: String, onChange: (String) -> Unit, modifier: Modifier) {
+    val colors = DS.colors
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(DSRadius.medium)
+    val stroke by animateColorAsState(if (focused) colors.brand else colors.stroke, DSMotion.quick(), label = "stroke")
+    val label = stringResource(R.string.message_comment_title)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(DSSpacing.xs)) {
+        SectionTitle(label)
+        Text(stringResource(R.string.message_comment_hint), style = DSFont.footnote, color = colors.textSecondary)
+        BasicTextField(
+            value = text,
+            onValueChange = onChange,
+            textStyle = DSFont.body.copy(color = colors.textPrimary),
+            cursorBrush = SolidColor(colors.brand),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .background(colors.surface, shape)
+                        .border(if (focused) 1.5.dp else 1.dp, stroke, shape)
+                        .padding(DSSpacing.m),
+                ) {
+                    if (text.isEmpty()) {
+                        Text(stringResource(R.string.message_comment_placeholder), style = DSFont.body, color = colors.textTertiary)
+                    }
+                    inner()
+                }
+            },
+        )
     }
 }
 
