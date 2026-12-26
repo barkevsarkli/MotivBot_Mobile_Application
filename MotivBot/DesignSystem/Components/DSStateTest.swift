@@ -240,8 +240,6 @@ private struct SAMRail: View {
     let onSettle: () -> Void
 
     @Environment(\.layoutDirection) private var layoutDirection
-    /// Locks a drag to horizontal or vertical on its first movement, so the page still scrolls over the rail.
-    @State private var isHorizontalDrag: Bool?
 
     var body: some View {
         GeometryReader { geometry in
@@ -277,7 +275,11 @@ private struct SAMRail: View {
                 onSelect(point(at: tap.location.x, in: width))
                 onSettle()
             })
-            .simultaneousGesture(drag(width: width))
+            .gesture(HorizontalPan { value in
+                onSelect(point(at: value.location.x, in: width))
+            } onEnded: { _ in
+                onSettle()
+            })
         }
         .frame(height: 66)
         // Positions here are physical and mirrored by hand, so touches and drawing always agree.
@@ -292,21 +294,6 @@ private struct SAMRail: View {
             @unknown default: break
             }
         }
-    }
-
-    private func drag(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { drag in
-                if isHorizontalDrag == nil {
-                    isHorizontalDrag = abs(drag.translation.width) > abs(drag.translation.height)
-                }
-                guard isHorizontalDrag == true else { return }
-                onSelect(point(at: drag.location.x, in: width))
-            }
-            .onEnded { _ in
-                if isHorizontalDrag == true { onSettle() }
-                isHorizontalDrag = nil
-            }
     }
 
     private func x(of point: Int, in width: CGFloat) -> CGFloat {
