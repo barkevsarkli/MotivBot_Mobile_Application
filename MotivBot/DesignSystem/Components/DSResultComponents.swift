@@ -216,8 +216,6 @@ struct MessageDeck: View {
 
     @Binding private var index: Int
     @State private var offset: CGFloat = 0
-    /// Locks a drag to horizontal or vertical on its first movement, so the page still scrolls over a card.
-    @State private var isHorizontalDrag: Bool?
     @State private var isLeaving = false
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -279,7 +277,7 @@ struct MessageDeck: View {
                         .accessibilityHint(isTop ? strings.hint : "")
                         .accessibilityAction(named: strings.like) { react(.like) }
                         .accessibilityAction(named: strings.dislike) { react(.dislike) }
-                        .simultaneousGesture(drag, including: isTop ? .all : .none)
+                        .gesture(drag(isEnabled: isTop))
                         // The card that flew off is already off screen, so it leaves without a transition.
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
@@ -297,26 +295,19 @@ struct MessageDeck: View {
             .environment(\.layoutDirection, layoutDirection)
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                guard !isLeaving else { return }
-                if isHorizontalDrag == nil {
-                    isHorizontalDrag = abs(value.translation.width) > abs(value.translation.height)
-                }
-                guard isHorizontalDrag == true else { return }
-                offset = value.translation.width
+    private func drag(isEnabled: Bool) -> HorizontalPan {
+        HorizontalPan(isEnabled: isEnabled) { value in
+            guard !isLeaving else { return }
+            offset = value.translation
+        } onEnded: { value in
+            guard !isLeaving else { return }
+            let distance = abs(offset) > Self.threshold ? offset : value?.predictedTranslation ?? 0
+            if value != nil, abs(distance) > Self.threshold {
+                react(distance > 0 ? .like : .dislike)
+            } else {
+                withAnimation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion)) { offset = 0 }
             }
-            .onEnded { value in
-                defer { isHorizontalDrag = nil }
-                guard isHorizontalDrag == true, !isLeaving else { return }
-                let distance = abs(offset) > Self.threshold ? offset : value.predictedEndTranslation.width
-                if abs(distance) > Self.threshold {
-                    react(distance > 0 ? .like : .dislike)
-                } else {
-                    withAnimation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion)) { offset = 0 }
-                }
-            }
+        }
     }
 
     // MARK: Controls
@@ -457,7 +448,8 @@ struct SwipeTip: View {
                 .font(DSFont.callout)
                 .foregroundStyle(Color.dsTextPrimary)
                 .dsBodyText()
-                .frame(maxWidth: 240, alignment: .leading)
+                // A fixed width: with a flexible one the popover measures the text too short and cuts it off.
+                .frame(width: 240, alignment: .leading)
         }
         .padding(DSSpacing.m)
     }
