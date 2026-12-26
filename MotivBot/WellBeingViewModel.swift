@@ -18,6 +18,24 @@ class WellBeingViewModel {
     }
     var isDarkMode: Bool = false
     
+    /// When the participant agreed, on the welcome screen, to their results being stored in the study sheet.
+    /// Starting needs it, and nothing is uploaded without it.
+    private(set) var consentedAt: Date?
+    var hasConsented: Bool { consentedAt != nil }
+
+    // The pre-test and post-test: the SAM scales, then the state self-esteem items (BSSES-6).
+    private(set) var preTest = SAMAnswers()
+    private(set) var preSelfEsteem = SelfEsteemAnswers()
+    /// True once the participant moved on from the pre-test to the emotion text.
+    private(set) var isPreTestDone = false
+    private(set) var postTest = SAMAnswers()
+    private(set) var postSelfEsteem = SelfEsteemAnswers()
+    /// True from leaving the messages until the post-test completes the session.
+    private(set) var isTakingPostTest = false
+
+    var isPreTestComplete: Bool { preTest.isComplete && preSelfEsteem.isComplete }
+    var isPostTestComplete: Bool { postTest.isComplete && postSelfEsteem.isComplete }
+
     // Questionnaire state
     var currentSectionIndex: Int = 0
     var currentQuestionIndex: Int = 0
@@ -51,11 +69,18 @@ class WellBeingViewModel {
     /// When `prediction` arrived.
     private(set) var resultDate: Date? = nil
 
-    /// Shows the support card: any answer above "not at all" on PHQ-9 item 9 (self-harm),
-    /// or a likely presence of depression/hopelessness in the text.
+    /// The result's row in the study sheet. Random, so a row cannot be traced to a person.
+    private(set) var sessionId: String?
+
+    /// Shows the support card; see `isElevatedRisk`.
     private(set) var elevatedRisk: Bool = false
 
+    /// Any answer above "not at all" on PHQ-9 item 9 (self-harm), or a likely presence of depression in the
+    /// text. Without the model's estimate (backup messages) the PHQ-9 total stands in for the text.
     static func isElevatedRisk(_ prediction: PredictionResponse, request: PredictionRequest) -> Bool {
+        if prediction.backupReason != nil {
+            return request.selfHarmItem >= 1 || request.phq9Score >= BackupMessages.phq9Cutoff
+        }
         let depression = prediction.probability(for: .depression) ?? 0
         return request.selfHarmItem >= 1 || depression >= PredictionResponse.presentThreshold
     }
@@ -82,10 +107,20 @@ class WellBeingViewModel {
     /// A saved, unfinished assessment found at launch. Offer `continueSession()` or `startOver()`.
     private(set) var resumableSession: ResumableSession? = nil
     
-    // Result / Reflection state
-    var reflectionText: String = ""
-    /// How the user feels about each `ReflectionTopic` after reading the messages. All four are required.
-    private(set) var reflectionRatings: [ReflectionTopic: ReflectionRating] = [:]
+    // Result state
+    /// Like or dislike per message, keyed by the message's place in `prediction.messages`.
+    private(set) var messageReactions: [Int: MessageReaction] = [:]
+    /// The participant's optional comment on the messages, uploaded with the likes.
+    private(set) var messageComment: String = ""
+    /// True once a comment was uploaded, so deleting it afterwards clears it in the sheet too.
+    @ObservationIgnored private var hasUploadedComment = false
+    /// The message on top of the deck, and whether the swipe tip was shown. Kept here because the post-test
+    /// replaces the result screen, and the participant can come back.
+    var messageDeckIndex = 0
+    var hasShownSwipeTip = false
+    /// How many more analyses this phone may run today; see `DailyLimit`.
+    private(set) var analysesLeftToday = DailyLimit.analysesPerDay
+    @ObservationIgnored private var analysisTimes: [Date] = []
     var isCompleted: Bool = false
     var showShareSheet: Bool = false
     var csvFileURL: URL? = nil
@@ -97,6 +132,9 @@ class WellBeingViewModel {
     private let store: SessionStoring
     private let saveDelay: Duration
     private let now: () -> Date
+    private let uploader: ResultUploading
+    /// Decides when a day starts, for the daily limit.
+    private let calendar: () -> Calendar
 
     @ObservationIgnored private var pendingSession: (session: SavedSession, answers: [UserAnswer])?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -109,14 +147,21 @@ class WellBeingViewModel {
         localization: LocalizationManager? = nil,
         store: SessionStoring? = nil,
         saveDelay: Duration = .milliseconds(500),
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        uploader: ResultUploading? = nil,
+        calendar: @escaping () -> Calendar = { .current }
     ) {
         self.service = service ?? MotivBotAPIService()
         self.localization = localization ?? LocalizationManager()
         self.store = store ?? FileSessionStore()
         self.saveDelay = saveDelay
         self.now = now
+        self.uploader = uploader ?? DisabledResultUploader()
+        self.calendar = calendar
+        analysisTimes = self.store.loadAnalysisTimes()
+        refreshDailyLimit()
         restoreSavedState()
+        self.uploader.retryPending()
     }
     
     // MARK: - Data
@@ -247,8 +292,15 @@ class WellBeingViewModel {
         }
     }
     
+    /// Only on the first screen, before the assessment starts.
+    func setConsent(_ given: Bool) {
+        guard currentScreen == .emotionInput, answers.isEmpty else { return }
+        consentedAt = given ? (consentedAt ?? now()) : nil
+        scheduleSave()
+    }
+
     func submitEmotionAndProceed() {
-        guard canProceedEmotion else { return }
+        guard canProceedEmotion, isPreTestComplete else { return }
         localization.lock()
         goToScreen(.questionnaire)
         scheduleSave()
@@ -393,67 +445,35 @@ class WellBeingViewModel {
     }
     
     func generateCSV() -> String {
-        var csvString = "Section,Question,Answer,Score\n"
-        for section in sections {
-            let sectionTitle = localization.localizedString(section.titleKey).replacingOccurrences(of: ",", with: ";")
-            for question in section.questions {
-                let questionText = localization.localizedString(question.textKey).replacingOccurrences(of: ",", with: ";")
-                if let answer = answers.first(where: { $0.questionId == question.id }) {
-                    let answerText: String
-                    let scoreText: String
-                    switch answer.answerValue {
-                    case .option(let opt):
-                        answerText = localization.localizedString(opt.textKey).replacingOccurrences(of: ",", with: ";")
-                        scoreText = "\(opt.value)"
-                    case .scale(let val):
-                        answerText = "\(val)"
-                        scoreText = "\(val)"
-                    case .text(let txt):
-                        answerText = txt.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: ",", with: ";")
-                        scoreText = "N/A"
-                    }
-                    csvString += "\(sectionTitle),\(questionText),\(answerText),\(scoreText)\n"
-                }
-            }
-        }
-
-        if let prediction, let request = submittedRequest {
-            csvString += "\nModel input,Value\n"
-            csvString += "Age,\(request.age)\n"
-            csvString += "Gender,\(request.gender.rawValue)\n"
-            csvString += "Gender (0 = male; 0.5 = not specified; 1 = female),\(request.gender.numericValue)\n"
-            csvString += "PHQ-9 (0-27),\(request.phq9Score)\n"
-            csvString += "RSES (0-30),\(request.rsesScore)\n"
-            csvString += "RSES sent to model (10-40),\(request.pipelineRSESScore)\n"
-            csvString += "\nDimension,Score,Level\n"
-            for dimension in WellBeingDimension.allCases {
-                guard let probability = prediction.probability(for: dimension),
-                      let level = prediction.level(for: dimension) else { continue }
-                csvString += "\(dimension.rawValue),\(String(format: "%.3f", probability)),\(level.rawValue)\n"
-            }
-            csvString += "elevated_risk,\(elevatedRisk)\n"
-            csvString += "\nMessage category,Relevance,Message\n"
-            for message in prediction.messages {
-                let text = message.text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: ",", with: ";")
-                csvString += "\(message.category),\(message.score),\(text)\n"
-            }
-            csvString += "\nReflection after the messages,Rating (1 = much worse; 2 = a bit worse; 3 = same; 4 = a bit better; 5 = much better)\n"
-            for topic in ReflectionTopic.allCases {
-                csvString += "\(topic.rawValue),\(reflectionRatings[topic].map { "\($0.rawValue)" } ?? "")\n"
-            }
-        }
-
-        return csvString
+        CSVBuilder.build(
+            sections: sections,
+            answers: answers,
+            prediction: prediction,
+            request: submittedRequest,
+            elevatedRisk: elevatedRisk,
+            preTest: preTest,
+            postTest: postTest,
+            preSelfEsteem: preSelfEsteem,
+            postSelfEsteem: postSelfEsteem,
+            string: localization.localizedString
+        )
     }
-    
+
     // MARK: - Analysis
 
     /// Sends the answers to the pipeline and shows the result screen. The service retries while the Space wakes up.
-    /// On failure the user stays on the loading screen with a retry option.
+    /// When the model still cannot be reached, the result shows backup messages chosen from the questionnaires.
+    /// On any other failure the user stays on the loading screen with a retry option.
     func submitForAnalysis() async {
         guard !analysisPhase.isInProgress else { return }
         prediction = nil
         submittedRequest = nil
+        // The answers stay saved, so the participant can send them tomorrow.
+        refreshDailyLimit()
+        guard analysesLeftToday > 0 else {
+            analysisPhase = .failed(.dailyLimitReached)
+            return
+        }
 
         let request: PredictionRequest
         do {
@@ -481,12 +501,31 @@ class WellBeingViewModel {
         } catch is CancellationError {
             analysisPhase = .idle
         } catch let error as MotivBotAPIError {
+            // A restart cancelled this analysis while the error was on its way.
+            guard !task.isCancelled else { return }
             analysisTask = nil
-            fail(error.analysisError, raw: error)
+            if let reason = error.backupReason {
+                #if DEBUG
+                debugLastError = error
+                #endif
+                showResult(backupPrediction(for: request, reason: reason), for: request)
+            } else {
+                fail(error.analysisError, raw: error)
+            }
         } catch {
             analysisTask = nil
             fail(.unexpected, raw: error)
         }
+    }
+
+    private func backupPrediction(for request: PredictionRequest, reason: BackupReason) -> PredictionResponse {
+        let group = BackupMessages.group(
+            selfHarmItem: request.selfHarmItem,
+            phq9Total: request.phq9Score,
+            gad7Total: ResultRecord.gad7Total(answers) ?? 0,
+            rsesTotal: request.rsesScore
+        )
+        return BackupMessages.prediction(for: group, language: localization.currentLanguage, reason: reason)
     }
 
     private func apply(_ progress: PredictionProgress) {
@@ -508,8 +547,13 @@ class WellBeingViewModel {
     private func showResult(_ response: PredictionResponse, for request: PredictionRequest) {
         submittedRequest = request
         prediction = response
-        resultDate = now()
+        let date = now()
+        resultDate = date
         elevatedRisk = Self.isElevatedRisk(response, request: request)
+        // Lowercase like the Android app's.
+        let id = UUID().uuidString.lowercased()
+        sessionId = id
+        recordAnalysis(at: date)
         saveCSV()
         analysisPhase = .idle
 
@@ -517,10 +561,24 @@ class WellBeingViewModel {
         store.deleteSession()
         store.saveResult(SavedResult(
             language: localization.currentLanguage,
-            completedAt: resultDate ?? now(),
+            completedAt: date,
             prediction: response,
-            elevatedRisk: elevatedRisk
+            elevatedRisk: elevatedRisk,
+            sessionId: id,
+            consentedAt: consentedAt
         ))
+        if hasConsented {
+            uploader.enqueue(ResultRecord.result(
+                sessionId: id,
+                completedAt: date,
+                request: request,
+                prediction: response,
+                answers: answers,
+                preTest: preTest,
+                preSelfEsteem: preSelfEsteem,
+                language: localization.currentLanguage
+            ))
+        }
         goToScreen(.result)
     }
 
@@ -532,6 +590,25 @@ class WellBeingViewModel {
         } catch {
             csvFileURL = nil
         }
+    }
+
+    // MARK: - Daily limit
+
+    /// Counts the day again; call when the app returns to the foreground, as midnight may have passed.
+    func refreshDailyLimit() {
+        analysisTimes = DailyLimit.pruned(analysisTimes, now: now(), calendar: calendar())
+        analysesLeftToday = DailyLimit.remainingToday(analysisTimes, now: now(), calendar: calendar())
+    }
+
+    private func recordAnalysis(at date: Date) {
+        analysisTimes = DailyLimit.pruned(analysisTimes + [date], now: date, calendar: calendar())
+        store.saveAnalysisTimes(analysisTimes)
+        refreshDailyLimit()
+    }
+
+    /// Sends uploads that are still waiting. Call when the app returns to the foreground.
+    func retryPendingUploads() {
+        uploader.retryPending()
     }
 
     // MARK: - Save & resume
@@ -552,6 +629,10 @@ class WellBeingViewModel {
 
         let session = pending.session
         sessionStartedAt = session.startedAt
+        consentedAt = session.consentedAt
+        preTest = session.preTest.sanitized()
+        preSelfEsteem = session.preSelfEsteem.sanitized()
+        isPreTestDone = isPreTestComplete
         localization.lock(to: session.language)
         emotionText = session.emotionText
         answers = pending.answers
@@ -582,7 +663,11 @@ class WellBeingViewModel {
             let restored = session.answers.compactMap { UserAnswer($0, sections: sections) }
             let positionIsValid = sections.indices.contains(session.sectionIndex)
                 && sections[session.sectionIndex].questions.indices.contains(session.questionIndex)
-            if restored.count == session.answers.count, positionIsValid {
+            // Without the current consent nobody continues, and past the emotion text the pre-test must be complete.
+            let hasConsent = session.consentedAt != nil && session.consentVersion == SavedSession.currentConsentVersion
+            let hasPreTest = session.stage == .emotionInput
+                || (session.preTest.sanitized().isComplete && session.preSelfEsteem.sanitized().isComplete)
+            if restored.count == session.answers.count, positionIsValid, hasConsent, hasPreTest {
                 pendingSession = (session, restored)
                 resumableSession = ResumableSession(
                     language: session.language,
@@ -600,6 +685,8 @@ class WellBeingViewModel {
             prediction = result.prediction
             resultDate = result.completedAt
             elevatedRisk = result.elevatedRisk
+            sessionId = result.sessionId
+            consentedAt = result.consentedAt
             currentScreen = .result
         }
     }
@@ -629,7 +716,8 @@ class WellBeingViewModel {
 
     private func saveSessionNow() {
         guard pendingSession == nil, prediction == nil else { return }
-        if emotionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && answers.isEmpty {
+        if emotionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && answers.isEmpty && preTest.isEmpty && preSelfEsteem.isEmpty {
             sessionStartedAt = nil
             store.deleteSession()
             return
@@ -650,33 +738,97 @@ class WellBeingViewModel {
             stage: stage,
             sectionIndex: currentSectionIndex,
             questionIndex: currentQuestionIndex,
-            startedAt: startedAt
+            startedAt: startedAt,
+            consentedAt: consentedAt,
+            preTest: preTest,
+            preSelfEsteem: preSelfEsteem
         ))
     }
 
-    // MARK: - Reflection
-    
-    /// Records how the user feels about one topic and rewrites the CSV so the rating is shared with the results.
-    func rateReflection(_ topic: ReflectionTopic, _ rating: ReflectionRating) {
-        reflectionRatings[topic] = rating
-        if prediction != nil {
-            saveCSV()
-        }
+    // MARK: - Messages
+
+    func reactToMessage(_ index: Int, _ reaction: MessageReaction) {
+        // Fixed while the post-test is open; going back to the messages opens them again.
+        guard let prediction, prediction.messages.indices.contains(index), !isCompleted, !isTakingPostTest else { return }
+        messageReactions[index] = reaction
     }
 
-    /// Every topic must be rated; the note stays optional.
-    var canSubmitReflection: Bool {
-        ReflectionTopic.allCases.allSatisfy { reflectionRatings[$0] != nil }
+    func setMessageComment(_ text: String) {
+        guard prediction != nil, !isCompleted, !isTakingPostTest else { return }
+        messageComment = text.prefix(utf16Length: ResultRecord.maxCommentLength)
     }
 
-    func submitReflection() {
-        guard canSubmitReflection else { return }
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
-            isCompleted = true
-        }
+    /// Leaves the messages for the post-test and uploads the likes and the comment. Coming back and continuing
+    /// again uploads the new ones over the old.
+    func continueToPostTest() {
+        guard let prediction, !isCompleted, !isTakingPostTest else { return }
+        isTakingPostTest = true
+        guard let sessionId, hasConsented else { return }
+        let comment = messageComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        uploader.enqueue(ResultRecord.reactions(
+            sessionId: sessionId,
+            messageReactions,
+            messageCount: prediction.messages.count,
+            comment: comment.isEmpty && !hasUploadedComment ? nil : comment
+        ))
+        hasUploadedComment = !comment.isEmpty
     }
-    
-    /// Cancels any analysis and deletes the saved session, the last result and the CSV. Unlocks the language.
+
+    // MARK: - Pre-test and post-test
+
+    func ratePreTest(_ dimension: SAMDimension, _ value: Int) {
+        guard currentScreen == .emotionInput, !isPreTestDone else { return }
+        preTest.rate(dimension, value)
+        scheduleSave()
+    }
+
+    func ratePreSelfEsteem(_ item: SelfEsteemItem, _ value: Int) {
+        guard currentScreen == .emotionInput, !isPreTestDone else { return }
+        preSelfEsteem.rate(item, value)
+        scheduleSave()
+    }
+
+    /// Moves on to the emotion text once every scale and item has an answer.
+    func finishPreTest() {
+        guard currentScreen == .emotionInput, isPreTestComplete else { return }
+        isPreTestDone = true
+        scheduleSave()
+    }
+
+    /// Back from the emotion text to the pre-test, which keeps its answers.
+    func reopenPreTest() {
+        guard currentScreen == .emotionInput else { return }
+        isPreTestDone = false
+    }
+
+    func ratePostTest(_ dimension: SAMDimension, _ value: Int) {
+        guard isTakingPostTest else { return }
+        postTest.rate(dimension, value)
+        saveCSV()
+    }
+
+    func ratePostSelfEsteem(_ item: SelfEsteemItem, _ value: Int) {
+        guard isTakingPostTest else { return }
+        postSelfEsteem.rate(item, value)
+        saveCSV()
+    }
+
+    /// Back from the post-test to the messages.
+    func leavePostTest() {
+        isTakingPostTest = false
+    }
+
+    /// Completes the assessment and uploads the post-test.
+    func finishPostTest() {
+        guard isTakingPostTest, isPostTestComplete else { return }
+        isTakingPostTest = false
+        isCompleted = true
+        guard let sessionId, hasConsented else { return }
+        uploader.enqueue(ResultRecord.postTest(sessionId: sessionId, postTest, postSelfEsteem))
+    }
+
+    /// Cancels any analysis and deletes the saved session, the last result and the CSV. Unlocks the language and
+    /// clears the consent, which the next participant gives again. Queued uploads are kept and still sent.
     func restartAssessment() {
         analysisTask?.cancel()
         analysisTask = nil
@@ -706,12 +858,24 @@ class WellBeingViewModel {
             submittedRequest = nil
             resultDate = nil
             elevatedRisk = false
-            reflectionText = ""
-            reflectionRatings = [:]
+            sessionId = nil
+            consentedAt = nil
+            preTest = SAMAnswers()
+            preSelfEsteem = SelfEsteemAnswers()
+            isPreTestDone = false
+            postTest = SAMAnswers()
+            postSelfEsteem = SelfEsteemAnswers()
+            isTakingPostTest = false
+            messageReactions = [:]
+            messageComment = ""
+            messageDeckIndex = 0
+            hasShownSwipeTip = false
             isCompleted = false
             showShareSheet = false
             csvFileURL = nil
         }
+        hasUploadedComment = false
+        refreshDailyLimit()
         localization.unlock()
     }
     

@@ -88,13 +88,18 @@ enum MessageCategoryStyle: Int, CaseIterable {
 
     /// Validation, then reframing, then action, keeping the pipeline's order within a category.
     static func ordered(_ messages: [PredictionResponse.Message]) -> [PredictionResponse.Message] {
+        orderedIndices(messages).map { messages[$0] }
+    }
+
+    /// The positions in `messages` in the order of `ordered`, so the deck can report which message was rated.
+    static func orderedIndices(_ messages: [PredictionResponse.Message]) -> [Int] {
         messages.enumerated()
             .sorted { lhs, rhs in
                 let left = MessageCategoryStyle(category: lhs.element.category).rawValue
                 let right = MessageCategoryStyle(category: rhs.element.category).rawValue
                 return left == right ? lhs.offset < rhs.offset : left < right
             }
-            .map(\.element)
+            .map(\.offset)
     }
 }
 
@@ -190,14 +195,14 @@ struct MessageCard: View {
 
 // MARK: - Message deck
 
-/// The motivational messages as a stack of slides. Swiping the top card either way, or tapping the arrow,
-/// moves on to the next message; nothing is rated here (the reflection below asks how the messages felt).
-/// A swipe follows the finger; the arrow follows the reading direction, so it points left in Persian.
+/// The motivational messages as a stack of slides. Swiping right means the message was liked, left that it was
+/// not. The directions are physical, also in Persian. The buttons and the VoiceOver actions do the same.
 struct MessageDeck: View {
     struct Strings {
-        /// How to move through the cards. Also the VoiceOver hint of the top card.
+        /// How to rate the cards. Also the VoiceOver hint of the top card.
         let hint: String
-        let next: String
+        let like: String
+        let dislike: String
         let doneTitle: String
         let doneBody: String
         let replay: String
@@ -206,8 +211,10 @@ struct MessageDeck: View {
 
     let messages: [PredictionResponse.Message]
     let strings: Strings
+    /// Gets the message's place in `messages`.
+    let onReact: (Int, MessageReaction) -> Void
 
-    @State private var index = 0
+    @Binding private var index: Int
     @State private var offset: CGFloat = 0
     /// Locks a drag to horizontal or vertical on its first movement, so the page still scrolls over a card.
     @State private var isHorizontalDrag: Bool?
@@ -218,9 +225,16 @@ struct MessageDeck: View {
     private static let threshold: CGFloat = 110
     private static let flyDistance: CGFloat = 600
 
-    init(messages: [PredictionResponse.Message], strings: Strings) {
+    init(
+        messages: [PredictionResponse.Message],
+        index: Binding<Int>,
+        strings: Strings,
+        onReact: @escaping (Int, MessageReaction) -> Void
+    ) {
         self.messages = messages
+        self._index = index
         self.strings = strings
+        self.onReact = onReact
     }
 
     var body: some View {
@@ -263,13 +277,15 @@ struct MessageDeck: View {
                         .allowsHitTesting(isTop)
                         .accessibilityHidden(!isTop)
                         .accessibilityHint(isTop ? strings.hint : "")
-                        .accessibilityAction(named: strings.next) { showNext() }
+                        .accessibilityAction(named: strings.like) { react(.like) }
+                        .accessibilityAction(named: strings.dislike) { react(.dislike) }
                         .simultaneousGesture(drag, including: isTop ? .all : .none)
                         // The card that flew off is already off screen, so it leaves without a transition.
                         .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
             }
         }
+        .overlay(alignment: .top) { reactionStamp }
         .padding(.bottom, DSSpacing.l)
         // The drag offset is physical, also in Persian; the cards themselves keep the language's direction.
         .environment(\.layoutDirection, .leftToRight)
@@ -296,7 +312,7 @@ struct MessageDeck: View {
                 guard isHorizontalDrag == true, !isLeaving else { return }
                 let distance = abs(offset) > Self.threshold ? offset : value.predictedEndTranslation.width
                 if abs(distance) > Self.threshold {
-                    advance(towards: distance > 0 ? 1 : -1)
+                    react(distance > 0 ? .like : .dislike)
                 } else {
                     withAnimation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion)) { offset = 0 }
                 }
@@ -305,14 +321,30 @@ struct MessageDeck: View {
 
     // MARK: Controls
 
-    /// The progress dots in the middle and the arrow on the trailing side (right in Turkish, left in Persian).
+    /// A thumb above the card that shows what the swipe will record, fading in as the card is dragged.
+    private var reactionStamp: some View {
+        let isLike = offset > 0
+        return Image(systemName: isLike ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
+            .foregroundStyle(isLike ? Color.dsSteady : Color.dsTextSecondary)
+            .frame(width: DSSize.minTap, height: DSSize.minTap)
+            .background(Color.dsSurface, in: Circle())
+            .overlay(Circle().strokeBorder(Color.dsStroke, lineWidth: 1))
+            .offset(y: -DSSpacing.m)
+            .opacity(isLeaving ? 0 : min(Double(abs(offset) / Self.threshold), 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Dislike on the left and like on the right, as the swipes, also in Persian. The dots sit in between.
     private var controls: some View {
         ZStack {
             progressDots
             HStack {
+                ReactionButton(systemImage: "hand.thumbsdown.fill", label: strings.dislike, isProminent: false) { react(.dislike) }
                 Spacer()
-                NextButton(label: strings.next) { showNext() }
+                ReactionButton(systemImage: "hand.thumbsup.fill", label: strings.like, isProminent: true) { react(.like) }
             }
+            .environment(\.layoutDirection, .leftToRight)
         }
         .padding(.horizontal, DSSpacing.xs)
     }
@@ -357,14 +389,11 @@ struct MessageDeck: View {
 
     // MARK: Moving on
 
-    /// The arrow and the VoiceOver action send the card off against the reading direction, like turning a page.
-    private func showNext() {
-        advance(towards: layoutDirection == .rightToLeft ? 1 : -1)
-    }
-
-    /// Flies the top card off to the right (`1`) or left (`-1`) and shows the next one.
-    private func advance(towards direction: CGFloat) {
+    /// Records the reaction, flies the top card off to the right (like) or left (dislike) and shows the next one.
+    private func react(_ reaction: MessageReaction) {
         guard index < messages.count, !isLeaving else { return }
+        onReact(index, reaction)
+        let direction: CGFloat = reaction == .like ? 1 : -1
         // With Reduce Motion the card fades out instead of flying off.
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .easeIn(duration: 0.25)) {
             isLeaving = true
@@ -381,28 +410,31 @@ struct MessageDeck: View {
     }
 }
 
-/// The large round arrow under the message deck that shows the next message.
-private struct NextButton: View {
+/// A large round like or dislike button under the deck. The like button is filled; the dislike button stays quiet.
+private struct ReactionButton: View {
     static let size: CGFloat = 64
 
+    let systemImage: String
     let label: String
+    let isProminent: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.forward")
+            Image(systemName: systemImage)
                 .font(.system(.title2, weight: .semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(Color.dsOnBrand)
+                .foregroundStyle(isProminent ? Color.dsOnBrand : Color.dsTextSecondary)
                 .frame(width: Self.size, height: Self.size)
-                .background(Color.dsBrand, in: Circle())
+                .background(isProminent ? Color.dsBrand : Color.dsSurface, in: Circle())
+                .overlay(Circle().strokeBorder(isProminent ? Color.clear : Color.dsStroke, lineWidth: 1))
                 .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
                 .contentShape(Circle())
         }
         .buttonStyle(.dsPressable)
         .accessibilityLabel(label)
         .accessibilityShowsLargeContentViewer {
-            Label(label, systemImage: "arrow.forward")
+            Label(label, systemImage: systemImage)
         }
     }
 }
@@ -428,80 +460,6 @@ struct SwipeTip: View {
                 .frame(maxWidth: 240, alignment: .leading)
         }
         .padding(DSSpacing.m)
-    }
-}
-
-// MARK: - Reflection rating
-
-/// One reflection topic with its five steps (much worse, a bit worse, the same, a bit better, much better)
-/// as a segmented row. Labels wrap onto up to three lines; at accessibility text sizes the steps wrap into two rows.
-struct ReflectionRatingRow: View {
-    let title: String
-    let systemImage: String
-    let ratingTitle: (ReflectionRating) -> String
-    let selection: ReflectionRating?
-    let onSelect: (ReflectionRating) -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let container = RoundedRectangle(cornerRadius: DSRadius.medium, style: .continuous)
-        let columns = Array(
-            repeating: GridItem(.flexible(), spacing: DSSpacing.xxs),
-            count: dynamicTypeSize.isAccessibilitySize ? 2 : ReflectionRating.allCases.count
-        )
-
-        VStack(alignment: .leading, spacing: DSSpacing.xs) {
-            Label {
-                Text(title)
-                    .font(DSFont.label)
-                    .foregroundStyle(Color.dsTextPrimary)
-                    .dsTitleText()
-            } icon: {
-                Image(systemName: systemImage)
-                    .foregroundStyle(Color.dsBrand)
-                    .accessibilityHidden(true)
-            }
-            .accessibilityAddTraits(.isHeader)
-
-            LazyVGrid(columns: columns, spacing: DSSpacing.xxs) {
-                ForEach(ReflectionRating.allCases) { rating in
-                    segment(rating)
-                }
-            }
-            .padding(DSSpacing.xxs)
-            .background(Color.dsSurfaceMuted, in: container)
-            .overlay(container.strokeBorder(Color.dsStroke, lineWidth: 1))
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(title)
-    }
-
-    private func segment(_ rating: ReflectionRating) -> some View {
-        let isSelected = selection == rating
-        let shape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-
-        return Button {
-            onSelect(rating)
-        } label: {
-            // Five steps share one row, so the label has almost no side padding. Long single words
-            // (e.g. "Değişmedi") carry a soft hyphen in the strings file so they break cleanly on 375 pt screens.
-            Text(ratingTitle(rating))
-                .font(.system(.footnote, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.dsOnBrand : Color.dsTextPrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .allowsTightening(true)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 2)
-                .padding(.vertical, DSSpacing.xxs)
-                .frame(maxWidth: .infinity, minHeight: DSSize.minTap)
-                .background(isSelected ? Color.dsBrand : Color.clear, in: shape)
-                .contentShape(shape)
-        }
-        .buttonStyle(.dsPressable)
-        .animation(DSMotion.quick, value: isSelected)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -558,28 +516,20 @@ struct Banner: View {
     ScrollView {
         MessageDeck(
             messages: PreviewFixtures.prediction.messages,
+            index: .constant(0),
             strings: MessageDeck.Strings(
-                hint: "Diğer sözleri görmek için kartı sağa ya da sola kaydırın veya oka dokunun.",
-                next: "Sonraki söz",
+                hint: "Diğer sözleri görmek için kartı kaydırın.",
+                like: "Beğendim",
+                dislike: "Beğenmedim",
                 doneTitle: "Tüm sözleri okudunuz",
                 doneBody: "Aşağıda bu sözlerin size nasıl hissettirdiğini paylaşabilirsiniz.",
                 replay: "Sözleri yeniden gör",
                 categoryTitle: { _ in "Duygularınız geçerli" }
-            )
+            ),
+            onReact: { _, _ in }
         )
         .padding()
     }
-    .background(AppBackground())
-}
-
-#Preview("Reflection rating") {
-    let titles = ["Çok daha kötü", "Biraz daha kötü", "Aynı / Değişmedi", "Biraz daha iyi", "Çok daha iyi"]
-    VStack(spacing: DSSpacing.m) {
-        ReflectionRatingRow(title: "Öz saygı", systemImage: "person.crop.circle.badge.checkmark", ratingTitle: { titles[$0.rawValue - 1] }, selection: .same) { _ in }
-        ReflectionRatingRow(title: "Stres", systemImage: "bolt.heart", ratingTitle: { titles[$0.rawValue - 1] }, selection: nil) { _ in }
-    }
-    .dsCard()
-    .padding()
     .background(AppBackground())
 }
 #endif

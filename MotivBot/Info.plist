@@ -4,5 +4,9 @@
 <dict>
 	<key>MotivBotAPIBaseURL</key>
 	<string>$(MOTIVBOT_API_BASE_URL)</string>
+	<key>MotivBotResultsURL</key>
+	<string>$(MOTIVBOT_RESULTS_URL)</string>
+	<key>MotivBotResultsToken</key>
+	<string>$(MOTIVBOT_RESULTS_TOKEN)</string>
 </dict>
 </plist>

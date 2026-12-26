@@ -103,7 +103,8 @@ struct PredictionResponse: Codable, Equatable {
     struct Message: Codable, Equatable, Hashable {
         let text: String
         let category: String
-        let score: Double
+        /// The pipeline's score; nil for a backup message.
+        let score: Double?
         /// The quote's author, when the pipeline knows it.
         let author: String?
     }
@@ -117,6 +118,8 @@ struct PredictionResponse: Codable, Equatable {
     /// Independent probabilities (0-1) keyed by `WellBeingDimension.rawValue`.
     let emotions: [String: Double]
     let messages: [Message]
+    /// Set when the model could not be reached and the messages are from `BackupMessages`; `emotions` is empty then.
+    var backupReason: BackupReason? = nil
 
     func probability(for dimension: WellBeingDimension) -> Double? {
         emotions[dimension.rawValue]
@@ -142,13 +145,23 @@ enum AnalysisError: Error, Equatable {
     case serviceWakingUp
     case serviceBusy
     case unexpected
+    /// This phone already ran `DailyLimit.analysesPerDay` analyses today.
+    case dailyLimitReached
+    /// The Space's daily GPU quota (Hugging Face ZeroGPU) is used up.
+    case dailyQuotaReached
 
+    /// Retrying cannot help until tomorrow; the answers stay saved.
+    var isOverForToday: Bool { self == .dailyLimitReached || self == .dailyQuotaReached }
+
+    /// `error_daily_limit` takes `DailyLimit.analysesPerDay`.
     var messageKey: String {
         switch self {
         case .offline: return "error_server_unreachable"
         case .serviceWakingUp: return "error_model_loading"
         case .serviceBusy: return "error_service_busy"
         case .unexpected: return "error_generic"
+        case .dailyLimitReached: return "error_daily_limit"
+        case .dailyQuotaReached: return "error_daily_quota"
         }
     }
 }
@@ -186,11 +199,26 @@ enum MotivBotAPIError: Error, Equatable {
         }
     }
 
+    /// Why the backup messages are shown instead of an analysis, or nil when they must not be: a request the
+    /// pipeline rejected or an answer the app cannot read is a bug to fix, so it stays visible as an error.
+    var backupReason: BackupReason? {
+        switch self {
+        case .offline: return .offline
+        case .network: return .network
+        case .spaceStarting, .deadlineExceeded: return .serviceStarting
+        case .rateLimited: return .serviceBusy
+        case .quotaExceeded: return .quota
+        case .streamEnded, .http: return .serverError
+        case .invalidInput, .decoding: return nil
+        }
+    }
+
     var analysisError: AnalysisError {
         switch self {
         case .offline, .network: return .offline
         case .spaceStarting, .deadlineExceeded: return .serviceWakingUp
-        case .rateLimited, .quotaExceeded: return .serviceBusy
+        case .rateLimited: return .serviceBusy
+        case .quotaExceeded: return .dailyQuotaReached
         case .invalidInput, .streamEnded, .decoding, .http: return .unexpected
         }
     }

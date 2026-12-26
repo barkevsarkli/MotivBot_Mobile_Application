@@ -74,6 +74,8 @@ final class PreviewSessionStore: SessionStoring {
     func loadResult() -> SavedResult? { result }
     func saveResult(_ result: SavedResult) { self.result = result }
     func deleteResult() { result = nil }
+    func loadAnalysisTimes() -> [Date] { [] }
+    func saveAnalysisTimes(_ times: [Date]) {}
 }
 
 /// A service that answers after a short pause, or fails when asked to.
@@ -126,7 +128,10 @@ struct PreviewHost<Content: View>: View {
                 stage: .questionnaire,
                 sectionIndex: position.section,
                 questionIndex: position.question,
-                startedAt: now.addingTimeInterval(-2 * 60 * 60)
+                startedAt: now.addingTimeInterval(-2 * 60 * 60),
+                consentedAt: now.addingTimeInterval(-2 * 60 * 60),
+                preTest: SAMAnswers(valence: 4, arousal: 6, dominance: 3),
+                preSelfEsteem: SelfEsteemAnswers([6, 5, 6, 3, 4, 7])
             )
         case .result, .completed:
             let elevated: Bool

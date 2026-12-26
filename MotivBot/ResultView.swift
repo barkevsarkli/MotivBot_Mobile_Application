@@ -5,7 +5,7 @@ struct ResultView: View {
     @Environment(WellBeingViewModel.self) var viewModel
     @Environment(LocalizationManager.self) var localization
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var isNoteFocused: Bool
+    @FocusState private var isCommentFocused: Bool
     @State private var exportFile: ResultExportFile?
     @State private var showExportOptions = false
     /// What the export sheet chose; shared once that sheet has closed, so two sheets never overlap.
@@ -14,7 +14,6 @@ struct ResultView: View {
     @State private var hasAppeared = false
     /// The swipe tip pops up once by itself; the info button next to the messages title shows it again.
     @State private var showSwipeTip = false
-    @State private var hasShownSwipeTip = false
 
     var body: some View {
         @Bindable var viewModel = viewModel
@@ -91,18 +90,75 @@ struct ResultView: View {
             .dsAppear()
 
         if let prediction = viewModel.prediction {
+            // First, so nobody has to swipe through the messages or export anything to see it.
+            if viewModel.elevatedRisk {
+                supportCard
+                    .dsAppear(delay: 0.1)
+            }
+
             // The levels are only in the PDF / image summary, not on this screen.
             if !prediction.messages.isEmpty {
                 messages(prediction.messages)
                     .dsAppear(delay: 0.2)
+                commentField
+                    .dsAppear(delay: 0.275)
             }
 
-            disclaimer
+            if prediction.backupReason != nil {
+                infoNote("backup_messages_note")
+                    .dsAppear(delay: 0.325)
+            }
+
+            infoNote("result_disclaimer")
                 .dsAppear(delay: 0.35)
         }
 
-        reflection
-            .dsAppear(delay: 0.45)
+        // Opens the post-test, which completes the session. Rating the messages and the comment stay optional.
+        Button {
+            isCommentFocused = false
+            viewModel.continueToPostTest()
+        } label: {
+            DSButtonLabel(title: localization.localizedString("continue_to_post_test"), systemImage: "arrow.forward")
+        }
+        .buttonStyle(.dsPrimary)
+        .dsAppear(delay: 0.45)
+    }
+
+    /// Points to people who can help when the answers suggest an elevated risk. The export shows the same text.
+    private var supportCard: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            sectionTitle("support_title")
+            Text(localization.localizedString("support_body"))
+                .font(DSFont.body)
+                .foregroundStyle(Color.dsTextPrimary)
+                .dsBodyText()
+        }
+        .dsCard(fill: .dsCareSoft, stroke: .dsCare, padding: DSSpacing.m)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// An optional comment on the messages as a whole; uploaded when the participant continues.
+    private var commentField: some View {
+        let shape = RoundedRectangle(cornerRadius: DSRadius.medium, style: .continuous)
+        let text = Binding(get: { viewModel.messageComment }, set: { viewModel.setMessageComment($0) })
+
+        return VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            sectionTitle("message_comment_title")
+            Text(localization.localizedString("message_comment_hint"))
+                .font(DSFont.footnote)
+                .foregroundStyle(Color.dsTextSecondary)
+                .dsBodyText()
+            TextField(localization.localizedString("message_comment_placeholder"), text: text, axis: .vertical)
+                .focused($isCommentFocused)
+                .lineLimit(4...10)
+                .font(DSFont.body)
+                .foregroundStyle(Color.dsTextPrimary)
+                .padding(DSSpacing.m)
+                .background(Color.dsSurface, in: shape)
+                .overlay(shape.strokeBorder(isCommentFocused ? Color.dsBrand : Color.dsStroke, lineWidth: isCommentFocused ? 1.5 : 1))
+                .animation(DSMotion.quick, value: isCommentFocused)
+                .accessibilityLabel(localization.localizedString("message_comment_title"))
+        }
     }
 
     private var header: some View {
@@ -120,7 +176,9 @@ struct ResultView: View {
     }
 
     private func messages(_ messages: [PredictionResponse.Message]) -> some View {
-        let ordered = MessageCategoryStyle.ordered(messages)
+        @Bindable var viewModel = viewModel
+        // The deck shows the messages by category; a reaction is stored under the pipeline's index.
+        let order = MessageCategoryStyle.orderedIndices(messages)
 
         return VStack(alignment: .leading, spacing: DSSpacing.s) {
             HStack(spacing: DSSpacing.xs) {
@@ -129,16 +187,20 @@ struct ResultView: View {
                 swipeTipButton
             }
             MessageDeck(
-                messages: ordered,
+                messages: order.map { messages[$0] },
+                index: $viewModel.messageDeckIndex,
                 strings: MessageDeck.Strings(
                     hint: localization.localizedString("messages_swipe_hint"),
-                    next: localization.localizedString("message_next"),
+                    like: localization.localizedString("message_like"),
+                    dislike: localization.localizedString("message_dislike"),
                     doneTitle: localization.localizedString("messages_done_title"),
                     doneBody: localization.localizedString("messages_done_body"),
                     replay: localization.localizedString("messages_replay"),
                     categoryTitle: { localization.localizedString($0.titleKey) }
                 )
-            )
+            ) { position, reaction in
+                viewModel.reactToMessage(order[position], reaction)
+            }
         }
         .task { await showSwipeTipOnce() }
     }
@@ -164,17 +226,17 @@ struct ResultView: View {
 
     /// Pops the swipe tip up shortly after the cards appear, and closes it again after a few seconds.
     private func showSwipeTipOnce() async {
-        guard !hasShownSwipeTip else { return }
+        guard !viewModel.hasShownSwipeTip else { return }
         guard (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
-        hasShownSwipeTip = true
+        viewModel.hasShownSwipeTip = true
         showSwipeTip = true
         guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
         showSwipeTip = false
     }
 
-    private var disclaimer: some View {
+    private func infoNote(_ key: String) -> some View {
         Label {
-            Text(localization.localizedString("result_disclaimer"))
+            Text(localization.localizedString(key))
                 .font(DSFont.footnote)
                 .foregroundStyle(Color.dsTextSecondary)
                 .dsBodyText()
@@ -195,80 +257,6 @@ struct ResultView: View {
             pendingCSVShare = false
             viewModel.showShareSheet = true
         }
-    }
-
-    // MARK: - Reflection
-
-    private var reflection: some View {
-        @Bindable var viewModel = viewModel
-
-        return VStack(alignment: .leading, spacing: DSSpacing.m) {
-            VStack(alignment: .leading, spacing: DSSpacing.xxs) {
-                Text(localization.localizedString("reflection_title"))
-                    .font(DSFont.heading)
-                    .foregroundStyle(Color.dsTextPrimary)
-                    .dsTitleText()
-                    .accessibilityAddTraits(.isHeader)
-                Text(localization.localizedString("reflection_question"))
-                    .font(DSFont.callout)
-                    .foregroundStyle(Color.dsTextSecondary)
-                    .dsBodyText()
-            }
-
-            VStack(alignment: .leading, spacing: DSSpacing.m) {
-                ForEach(ReflectionTopic.allCases) { topic in
-                    ReflectionRatingRow(
-                        title: localization.localizedString(topic.titleKey),
-                        systemImage: topic.systemImage,
-                        ratingTitle: { localization.localizedString($0.titleKey) },
-                        selection: viewModel.reflectionRatings[topic]
-                    ) { rating in
-                        withAnimation(DSMotion.quick) {
-                            viewModel.rateReflection(topic, rating)
-                        }
-                    }
-                }
-            }
-            .sensoryFeedback(.selection, trigger: viewModel.reflectionRatings)
-
-            if !viewModel.canSubmitReflection {
-                Text(localization.localizedString("reflection_required_hint"))
-                    .font(DSFont.caption)
-                    .foregroundStyle(Color.dsTextSecondary)
-                    .dsBodyText()
-                    .transition(.opacity)
-            }
-
-            VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                Text(localization.localizedString("reflection_optional"))
-                    .font(DSFont.caption)
-                    .foregroundStyle(Color.dsTextSecondary)
-                    .accessibilityHidden(true)
-
-                let shape = RoundedRectangle(cornerRadius: DSRadius.medium, style: .continuous)
-                TextField(localization.localizedString("reflection_placeholder"), text: $viewModel.reflectionText, axis: .vertical)
-                    .focused($isNoteFocused)
-                    .lineLimit(3...6)
-                    .font(DSFont.body)
-                    .foregroundStyle(Color.dsTextPrimary)
-                    .padding(DSSpacing.s)
-                    .frame(minHeight: DSSize.minTap)
-                    .background(Color.dsSurfaceMuted, in: shape)
-                    .overlay(shape.strokeBorder(isNoteFocused ? Color.dsBrand : Color.dsStroke, lineWidth: isNoteFocused ? 1.5 : 1))
-                    .animation(DSMotion.quick, value: isNoteFocused)
-                    .accessibilityLabel(localization.localizedString("reflection_optional"))
-            }
-
-            Button {
-                isNoteFocused = false
-                viewModel.submitReflection()
-            } label: {
-                DSButtonLabel(title: localization.localizedString("submit_reflection"), systemImage: "checkmark")
-            }
-            .buttonStyle(.dsPrimary)
-            .disabled(!viewModel.canSubmitReflection)
-        }
-        .dsCard()
     }
 
     // MARK: - Completion

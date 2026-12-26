@@ -11,7 +11,7 @@ struct MindWellApp: App {
     init() {
         let localization = LocalizationManager()
         _localization = State(initialValue: localization)
-        _viewModel = State(initialValue: WellBeingViewModel(localization: localization))
+        _viewModel = State(initialValue: WellBeingViewModel(localization: localization, uploader: FileResultUploader.configured()))
     }
     
     var body: some Scene {
@@ -24,7 +24,12 @@ struct MindWellApp: App {
                 .task { viewModel.prewarmService() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { viewModel.flushPendingSave() }
+            if phase == .active {
+                viewModel.refreshDailyLimit()
+                viewModel.retryPendingUploads()
+            } else {
+                viewModel.flushPendingSave()
+            }
         }
     }
 }

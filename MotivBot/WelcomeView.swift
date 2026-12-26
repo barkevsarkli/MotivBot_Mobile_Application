@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The first screen: what MotivBot is, what to expect, and the language choice (the only place it can change).
+/// The first screen: what MotivBot is, what to expect, the language choice (the only place it can change)
+/// and the consent to store the results, which Start needs.
 struct WelcomeView: View {
 
+    @Environment(WellBeingViewModel.self) var viewModel
     @Environment(LocalizationManager.self) var localization
     let onStart: () -> Void
 
@@ -17,6 +19,9 @@ struct WelcomeView: View {
 
                 languageSection
                     .dsAppear(delay: 0.2)
+
+                consentSection
+                    .dsAppear(delay: 0.3)
             }
             .padding(.top, DSSpacing.l)
             .padding(.bottom, DSSpacing.l)
@@ -25,14 +30,28 @@ struct WelcomeView: View {
         .safeAreaInset(edge: .top) { TopBar() }
         .safeAreaInset(edge: .bottom) {
             BottomActionBar {
+                // The consent card can be below the fold; say why Start is disabled.
+                if isOverForToday || !viewModel.hasConsented {
+                    Text(isOverForToday
+                        ? localization.localizedString("welcome_daily_limit_reached", DailyLimit.analysesPerDay)
+                        : localization.localizedString("consent_required_hint"))
+                        .font(DSFont.caption)
+                        .foregroundStyle(Color.dsTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .dsBodyText()
+                }
                 Button(action: onStart) {
                     DSButtonLabel(title: localization.localizedString("welcome_start"), systemImage: "arrow.forward")
                 }
                 .buttonStyle(.dsPrimary)
+                .disabled(isOverForToday || !viewModel.hasConsented)
             }
-            .dsAppear(delay: 0.3)
+            .dsAppear(delay: 0.4)
         }
     }
+
+    private var isOverForToday: Bool { viewModel.analysesLeftToday == 0 }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DSSpacing.s) {
@@ -64,9 +83,11 @@ struct WelcomeView: View {
                 .dsTitleText()
                 .accessibilityAddTraits(.isHeader)
 
-            expectationRow("clock", key: "welcome_expect_time")
-            expectationRow("text.bubble", key: "welcome_expect_steps")
-            expectationRow("1.circle", key: "welcome_expect_once")
+            expectationRow("clock", text: localization.localizedString("welcome_expect_time"))
+            expectationRow("text.bubble", text: localization.localizedString("welcome_expect_steps"))
+            expectationRow("calendar", text: localization.localizedString(
+                "welcome_daily_allowance", DailyLimit.analysesPerDay, viewModel.analysesLeftToday
+            ))
 
             Divider().overlay(Color.dsStroke)
 
@@ -83,18 +104,57 @@ struct WelcomeView: View {
         .dsCard()
     }
 
-    private func expectationRow(_ systemImage: String, key: String) -> some View {
+    private func expectationRow(_ systemImage: String, text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DSSpacing.s) {
             Image(systemName: systemImage)
                 .foregroundStyle(Color.dsBrand)
                 .frame(width: 24)
                 .accessibilityHidden(true)
-            Text(localization.localizedString(key))
+            Text(text)
                 .font(DSFont.body)
                 .foregroundStyle(Color.dsTextPrimary)
                 .dsBodyText()
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var consentSection: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.m) {
+            Text(localization.localizedString("consent_title"))
+                .font(DSFont.heading)
+                .foregroundStyle(Color.dsTextPrimary)
+                .dsTitleText()
+                .accessibilityAddTraits(.isHeader)
+
+            Text(localization.localizedString("consent_body"))
+                .font(DSFont.callout)
+                .foregroundStyle(Color.dsTextSecondary)
+                .dsBodyText()
+
+            Button {
+                viewModel.setConsent(!viewModel.hasConsented)
+            } label: {
+                HStack(spacing: DSSpacing.s) {
+                    Image(systemName: viewModel.hasConsented ? "checkmark.square.fill" : "square")
+                        .font(.system(.title2))
+                        .foregroundStyle(viewModel.hasConsented ? Color.dsBrand : Color.dsTextTertiary)
+                        .accessibilityHidden(true)
+                    Text(localization.localizedString("consent_agree"))
+                        .font(DSFont.body)
+                        .foregroundStyle(Color.dsTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .dsBodyText()
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: DSSize.minTap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.dsPressable)
+            .accessibilityIdentifier("consent")
+            .accessibilityAddTraits(viewModel.hasConsented ? [.isToggle, .isSelected] : .isToggle)
+            .sensoryFeedback(.selection, trigger: viewModel.hasConsented)
+        }
+        .dsCard()
     }
 
     private var languageSection: some View {

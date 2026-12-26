@@ -55,6 +55,31 @@ enum Fixture {
             messages: []
         )
     }
+
+    /// Valence 4, arousal 6, dominance 3.
+    static let preTest = SAMAnswers(valence: 4, arousal: 6, dominance: 3)
+    static let postTest = SAMAnswers(valence: 7, arousal: 5, dominance: 6)
+    /// The example from the scoring notes: answers 6 5 6 3 4 7 score 6 3 2 5 4 1, total 21.
+    static let preSelfEsteem = SelfEsteemAnswers([6, 5, 6, 3, 4, 7])
+    /// Answers 7 3 4 2 2 3 score 7 5 4 6 6 5, total 33.
+    static let postSelfEsteem = SelfEsteemAnswers([7, 3, 4, 2, 2, 3])
+}
+
+@MainActor
+extension WellBeingViewModel {
+    /// Answers the whole pre-test and moves on to the emotion text, as the pre-test screen does.
+    func completePreTest() {
+        SAMDimension.allCases.forEach { ratePreTest($0, Fixture.preTest[$0]!) }
+        SelfEsteemItem.allCases.forEach { ratePreSelfEsteem($0, Fixture.preSelfEsteem[$0]!) }
+        finishPreTest()
+    }
+
+    /// Answers the whole post-test, which completes the session.
+    func completePostTest() {
+        SAMDimension.allCases.forEach { ratePostTest($0, Fixture.postTest[$0]!) }
+        SelfEsteemItem.allCases.forEach { ratePostSelfEsteem($0, Fixture.postSelfEsteem[$0]!) }
+        finishPostTest()
+    }
 }
 
 // MARK: - Request builder
@@ -265,70 +290,28 @@ struct WellBeingViewModelPredictionTests {
         #expect(!viewModel.elevatedRisk)
     }
 
-    @Test func reflectionRatingsAreRecordedInCSV() async throws {
-        let viewModel = makeViewModel(StubService(.success(try Fixture.response())))
-        await viewModel.submitForAnalysis()
-
-        viewModel.rateReflection(.selfEsteem, .muchBetter)
-        viewModel.rateReflection(.happinessAndHope, .same)
-        viewModel.rateReflection(.stress, .muchWorse)
-
-        #expect(viewModel.reflectionRatings[.selfEsteem] == .muchBetter)
-        #expect(viewModel.reflectionRatings[.fearAndWorry] == nil)
-        let csv = try String(contentsOf: try #require(viewModel.csvFileURL), encoding: .utf8)
-        #expect(csv.contains("Message category,Relevance,Message\n"))
-        #expect(csv.contains("Rating (1 = much worse; 2 = a bit worse; 3 = same; 4 = a bit better; 5 = much better)\n"))
-        #expect(csv.contains("\nself_esteem,5\n"))
-        #expect(csv.contains("\nfear_and_worry,\n"))
-        #expect(csv.contains("\nhappiness_and_hope,3\n"))
-        #expect(csv.contains("\nstress,1\n"))
-
-        viewModel.restartAssessment()
-        #expect(viewModel.reflectionRatings.isEmpty)
-    }
-
-    @Test func reflectionNeedsEveryTopicRated() async throws {
-        let viewModel = makeViewModel(StubService(.success(try Fixture.response())))
-        await viewModel.submitForAnalysis()
-
-        viewModel.reflectionText = "Biraz rahatladım"
-        viewModel.rateReflection(.selfEsteem, .slightlyBetter)
-        viewModel.rateReflection(.fearAndWorry, .slightlyWorse)
-        viewModel.rateReflection(.happinessAndHope, .same)
-        viewModel.submitReflection()
-        #expect(!viewModel.canSubmitReflection)
-        #expect(!viewModel.isCompleted)
-
-        // The note stays optional.
-        viewModel.reflectionText = ""
-        viewModel.rateReflection(.stress, .muchBetter)
-        viewModel.submitReflection()
-        #expect(viewModel.isCompleted)
-    }
-
-    @Test func unreachableServerKeepsUserOnLoadingWithError() async {
-        let viewModel = makeViewModel(StubService(.failure(.offline)))
+    @Test(arguments: [MotivBotAPIError.decoding, .invalidInput("Value 5 is less than minimum value 10.")])
+    func errorsThatAreBugsKeepUserOnLoading(error: MotivBotAPIError) async {
+        let viewModel = makeViewModel(StubService(.failure(error)))
         viewModel.currentScreen = .loading
 
         await viewModel.submitForAnalysis()
 
-        #expect(viewModel.analysisPhase == .failed(.offline))
+        #expect(viewModel.analysisPhase == .failed(.unexpected))
         #expect(viewModel.prediction == nil)
         #expect(viewModel.currentScreen == .loading)
     }
 
     @Test(arguments: [
         (MotivBotAPIError.spaceStarting, AnalysisError.serviceWakingUp),
-        (.quotaExceeded, .serviceBusy),
+        (.quotaExceeded, .dailyQuotaReached),
         (.rateLimited, .serviceBusy),
         (.network(.timedOut), .offline),
         (.decoding, .unexpected),
-        (.invalidInput("Value 5 is less than minimum value 10."), .unexpected),
     ])
-    func mapsServiceErrorsToUserFacingErrors(error: MotivBotAPIError, expected: AnalysisError) async {
-        let viewModel = makeViewModel(StubService(.failure(error)))
-        await viewModel.submitForAnalysis()
-        #expect(viewModel.analysisPhase == .failed(expected))
+    func mapsServiceErrorsToUserFacingErrors(error: MotivBotAPIError, expected: AnalysisError) {
+        #expect(error.analysisError == expected)
+        #expect(expected.isOverForToday == (expected == .dailyQuotaReached))
     }
 
     @Test func ageMustBeValidToProceed() {
@@ -368,27 +351,5 @@ struct WellBeingViewModelPredictionTests {
         viewModel.previousQuestion()
         #expect(viewModel.currentSectionIndex == 0)
         #expect(viewModel.currentQuestion?.id == 2)
-    }
-
-    @Test func reflectionScaleHasFiveSteps() {
-        #expect(ReflectionRating.allCases.map(\.rawValue) == [1, 2, 3, 4, 5])
-        #expect(ReflectionRating.allCases.map(\.titleKey) == (1...5).map { "reflection_rating_\($0)" })
-    }
-
-    /// The wording requested in the professor's review, in both languages.
-    @Test func reflectionLabelsUseReviewedWording() {
-        let localization = LocalizationManager()
-        // Soft hyphens (U+00AD) only add line-break points; the visible wording is checked without them.
-        let label = { (rating: ReflectionRating) in
-            localization.localizedString(rating.titleKey).replacingOccurrences(of: "\u{00AD}", with: "")
-        }
-        localization.setLanguage(.turkish)
-        #expect(ReflectionRating.allCases.map(label)
-                == ["Çok daha kötü", "Biraz daha kötü", "Aynı / Değişmedi", "Biraz daha iyi", "Çok daha iyi"])
-        #expect(localization.localizedString(ReflectionTopic.happinessAndHope.titleKey) == "Mutluluk ve umut")
-
-        localization.setLanguage(.persian)
-        #expect(ReflectionRating.allCases.map(label)
-                == ["خیلی بدتر", "کمی بدتر", "مثل قبل / تغییری نکرده", "کمی بهتر", "خیلی بهتر"])
     }
 }

@@ -12,12 +12,18 @@ struct ContentView: View {
     private enum Route: Hashable {
         case resume
         case welcome
+        /// The SAM scales and the self-esteem items, in front of the emotion input screen.
+        case preTest
+        /// The same test after the messages, in front of the result screen.
+        case postTest
         case screen(AppScreen)
     }
 
     private var route: Route {
         if viewModel.resumableSession != nil { return .resume }
         if viewModel.currentScreen == .emotionInput && !hasStarted { return .welcome }
+        if viewModel.currentScreen == .emotionInput && !viewModel.isPreTestDone { return .preTest }
+        if viewModel.currentScreen == .result && viewModel.isTakingPostTest { return .postTest }
         return .screen(viewModel.currentScreen)
     }
 
@@ -31,8 +37,31 @@ struct ContentView: View {
                     ResumePromptView(onContinue: { hasStarted = true })
                 case .welcome:
                     WelcomeView(onStart: { hasStarted = true })
+                case .preTest:
+                    StateTestView(
+                        phase: .pre,
+                        sam: viewModel.preTest,
+                        selfEsteem: viewModel.preSelfEsteem,
+                        // Back on the first page returns to the welcome screen while the language can still change.
+                        canExit: viewModel.canChangeLanguage,
+                        onRateSAM: viewModel.ratePreTest,
+                        onRateSelfEsteem: viewModel.ratePreSelfEsteem,
+                        onExit: { hasStarted = false },
+                        onFinish: viewModel.finishPreTest
+                    )
+                case .postTest:
+                    StateTestView(
+                        phase: .post,
+                        sam: viewModel.postTest,
+                        selfEsteem: viewModel.postSelfEsteem,
+                        canExit: true,
+                        onRateSAM: viewModel.ratePostTest,
+                        onRateSelfEsteem: viewModel.ratePostSelfEsteem,
+                        onExit: viewModel.leavePostTest,
+                        onFinish: viewModel.finishPostTest
+                    )
                 case .screen(.emotionInput):
-                    EmotionInputView(onBack: { hasStarted = false })
+                    EmotionInputView(onBack: viewModel.reopenPreTest)
                 case .screen(.questionnaire):
                     QuestionnaireView()
                 case .screen(.loading):

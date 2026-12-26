@@ -20,7 +20,7 @@ struct LoadingView: View {
                     .frame(maxWidth: .infinity)
 
                 VStack(spacing: DSSpacing.s) {
-                    Text(localization.localizedString(isFailed ? "loading_failed_title" : "loading_title"))
+                    Text(localization.localizedString(titleKey))
                         .font(DSFont.title)
                         .foregroundStyle(Color.dsTextPrimary)
                         .dsTitleText()
@@ -47,7 +47,7 @@ struct LoadingView: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .top) { TopBar() }
         .safeAreaInset(edge: .bottom) {
-            if isFailed {
+            if canRetry {
                 BottomActionBar {
                     Button {
                         Task { await viewModel.submitForAnalysis() }
@@ -90,7 +90,7 @@ struct LoadingView: View {
                 .fill(Color.dsBrand.opacity(0.18))
                 .frame(width: 104, height: 104)
                 .scaleEffect(isBreathingIn ? 1 : 0.88)
-            Image(systemName: isFailed ? "cloud" : "leaf.fill")
+            Image(systemName: canRetry ? "cloud" : "leaf.fill")
                 .font(.system(size: 40))
                 .foregroundStyle(Color.dsBrand)
                 .contentTransition(.symbolEffect(.replace))
@@ -102,7 +102,7 @@ struct LoadingView: View {
     private var statusContent: some View {
         switch viewModel.analysisPhase {
         case .failed(let error):
-            Banner(kind: .notice, text: localization.localizedString(error.messageKey))
+            Banner(kind: error.isOverForToday ? .info : .notice, text: text(for: error))
                 .transition(.opacity)
         case .modelWakingUp:
             VStack(spacing: DSSpacing.m) {
@@ -135,10 +135,29 @@ struct LoadingView: View {
         return false
     }
 
+    /// The daily limit or the service's daily quota: retrying cannot help until tomorrow.
+    private var isOverForToday: Bool {
+        if case .failed(let error) = viewModel.analysisPhase { return error.isOverForToday }
+        return false
+    }
+
+    private var canRetry: Bool { isFailed && !isOverForToday }
+
+    private var titleKey: String {
+        if isOverForToday { return "loading_day_done_title" }
+        return isFailed ? "loading_failed_title" : "loading_title"
+    }
+
+    private func text(for error: AnalysisError) -> String {
+        error == .dailyLimitReached
+            ? localization.localizedString(error.messageKey, DailyLimit.analysesPerDay)
+            : localization.localizedString(error.messageKey)
+    }
+
     private var subtitleKey: String {
         switch viewModel.analysisPhase {
         case .modelWakingUp: return "loading_model_starting"
-        case .failed: return "loading_failed_subtitle"
+        case .failed: return isOverForToday ? "loading_day_done_subtitle" : "loading_failed_subtitle"
         case .idle, .connecting, .analysing: return "loading_subtitle"
         }
     }
@@ -158,7 +177,7 @@ struct LoadingView: View {
         let text: String
         switch phase {
         case .modelWakingUp: text = localization.localizedString("loading_model_starting")
-        case .failed(let error): text = localization.localizedString(error.messageKey)
+        case .failed(let error): text = self.text(for: error)
         case .idle, .connecting, .analysing: return
         }
         AccessibilityNotification.Announcement(text).post()
