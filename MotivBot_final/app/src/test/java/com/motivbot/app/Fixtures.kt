@@ -46,6 +46,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import kotlin.coroutines.coroutineContext
+import kotlin.random.Random
 
 // Shared fixtures and fakes. Port of the fixtures in MotivBotTests (PredictionTests.swift, IntegrationTests.swift).
 
@@ -305,6 +306,7 @@ fun makeViewModel(
     uploader: ResultUploader = ResultUploader.Disabled,
     now: () -> Long = System::currentTimeMillis,
     zone: ZoneId = ZoneOffset.UTC,
+    random: Random = Random(1),
 ) = WellBeingViewModel(
     WellBeingDependencies(
         service = service,
@@ -315,6 +317,7 @@ fun makeViewModel(
         localization = LocalizationManager(),
         now = now,
         zone = { zone },
+        random = random,
     ),
 )
 

@@ -1,7 +1,9 @@
 package com.motivbot.app
 
 import com.motivbot.app.core.AppLanguage
+import com.motivbot.app.domain.BackupReason
 import com.motivbot.app.domain.MessageReaction
+import com.motivbot.app.domain.PredictionResponse
 import com.motivbot.app.domain.ResultRecord
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -34,6 +36,24 @@ class SheetContractTest {
                 completedAtMillis = 1_795_000_000_123,
                 request = Fixture.validRequest(),
                 prediction = Fixture.response(),
+                answers = Fixture.answers(),
+                preTest = Fixture.preTest,
+                preSelfEsteem = Fixture.preSelfEsteem,
+                language = AppLanguage.Turkish,
+            ),
+        )
+        put(
+            "backupResult",
+            ResultRecord.result(
+                sessionId = id,
+                completedAtMillis = 1_795_000_000_123,
+                request = Fixture.validRequest(),
+                // Fixed texts, so editing a backup message does not change this file.
+                prediction = PredictionResponse(
+                    emotions = emptyMap(),
+                    messages = listOf(PredictionResponse.Message("Küçük mutluluklar da gerçektir.", "Cognitive Reframing", score = null)),
+                    backupReason = BackupReason.Offline,
+                ),
                 answers = Fixture.answers(),
                 preTest = Fixture.preTest,
                 preSelfEsteem = Fixture.preSelfEsteem,

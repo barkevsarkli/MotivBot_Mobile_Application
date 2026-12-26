@@ -77,6 +77,9 @@ const RULES = [
   // The model's estimates, 0 to 1, and their levels.
   [new RegExp('^(' + DIMENSIONS.join('|') + ')$'), (value) => typeof value === 'number' && value >= 0 && value <= 1],
   [new RegExp('^(' + DIMENSIONS.join('|') + ')_level$'), oneOf('No', 'Low', 'High')],
+  // `backup`: the model could not be reached, so the messages are the app's own and the estimates are empty.
+  [/^message_source$/, oneOf('model', 'backup')],
+  [/^backup_reason$/, oneOf('offline', 'network', 'service_starting', 'service_busy', 'quota', 'server_error')],
   [new RegExp('^message_' + MESSAGE_NUMBER + '$'), (value) => typeof value === 'string' && value.length <= MAX_MESSAGE_LENGTH],
   // Each message's category (e.g. Emotional Validation) and the pipeline's score for it, about 2 to 4.
   [new RegExp('^message_' + MESSAGE_NUMBER + '_category$'), (value) => typeof value === 'string' && value.length <= MAX_CATEGORY_LENGTH],

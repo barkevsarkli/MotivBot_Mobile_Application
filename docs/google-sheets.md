@@ -53,6 +53,19 @@ can be told apart from a new one) and build the APK again (`./gradlew assembleRe
 A build without `MOTIVBOT_RESULTS_URL` prints a warning and uploads nothing. The APK you already sent out
 has no URL in it, so participants need the new APK.
 
+### iOS
+
+`./run_ios.sh` copies both values from `MotivBot_final/local.properties` into `MotivBot.local.xcconfig`, which is
+ignored by git and read by the Xcode project. To write that file by hand, break up the `//` of the URL, which
+would start a comment in an xcconfig file:
+
+```
+MOTIVBOT_RESULTS_URL = https:/$()/script.google.com/macros/s/<deployment id>/exec
+MOTIVBOT_RESULTS_TOKEN = <same value as the TOKEN script property>
+```
+
+A build with these values uploads real rows, also from the simulator. `UPLOADS=0 ./run_ios.sh` builds without them.
+
 ## What a row holds
 
 Everything the participant answers, including the text in which they describe themselves before the
@@ -75,6 +88,7 @@ self-esteem columns, each before and after side by side.
 | `rses_1` … `rses_10`, `rses_total` | Rosenberg self-esteem answers as chosen, 3 (strongly agree) to 0 (strongly disagree), and the total, 0–30, with items 3, 5, 8, 9 and 10 reversed |
 | `Anxiety_Fear_Worry`, `Depression_Hopelessness_Sadness`, `Self_Esteem_Issue`, `Positive_Affect`, `Negative_Affect` | The model's estimate for each dimension, 0–1 |
 | `…_level` | The same estimate as a level: `No` (< 0.25), `Low` (< 0.5) or `High` |
+| `message_source`, `backup_reason` | `model` when the messages come from the model. `backup` when the app could not reach it and showed its own messages, chosen from the questionnaire totals; the model's estimates and the message scores are empty then, and `backup_reason` says why: `offline`, `network`, `service_starting`, `service_busy`, `quota` or `server_error`. App 2.7 and later. Analyse `backup` rows separately: Özet and Ortalamalar do not leave them out |
 | `message_1`, `message_2`, … | The suggested motivational sentences, in the order the pipeline returned them (the app shows them grouped by category, but the numbers follow the pipeline) |
 | `message_1_category`, `message_2_category`, … | The pipeline's category for the message with the same number, e.g. `Emotional Validation`, `Cognitive Reframing`, `Action-Oriented Encouragement` |
 | `message_1_relevance`, `message_2_relevance`, … | The pipeline's score for that message (about 2 to 4; higher means the pipeline found it a better match). App 2.1 filled the same columns |
@@ -109,7 +123,7 @@ every record before it writes anything, and refuses the whole record if one colu
   the header row.
 - Each value must be in its range: SAM 1–9, state self-esteem scores 1–7 and totals 6–42, every
   questionnaire answer 0–3, age 18–100, the model's
-  estimates 0–1, `gender`, the levels, `like` / `dislike` and `language` (`tr` / `fa`) from their fixed
+  estimates 0–1, `gender`, the levels, `message_source`, `backup_reason`, `like` / `dislike` and `language` (`tr` / `fa`) from their fixed
   lists, `session_id` a UUID, `completed_at` a date, `emotion_text` up to 5000 characters, `message_comment` up to 2000, at most 50
   messages of up to 2000 characters, each category up to 100 characters and each message score a number
   between -100 and 100.

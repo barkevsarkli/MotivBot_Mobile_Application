@@ -41,7 +41,7 @@ const result = appRecords.result;
 const withValue = (key, value) => ({ ...result, [key]: value });
 
 test('accepts every record the app uploads', () => {
-  for (const name of ['result', 'reactions', 'postTest']) {
+  for (const name of ['result', 'backupResult', 'reactions', 'postTest']) {
     assert.equal(script.invalidField(appRecords[name]), null, name);
   }
   const { script: fresh, stored } = loadScript();
@@ -103,6 +103,8 @@ test('keeps every column within its range', () => {
     ['Negative_Affect_level', 'Medium'],
     ['message_1', 'x'.repeat(2001)],
     ['message_1', 42],
+    ['message_source', 'server'],
+    ['backup_reason', 'unknown'],
     ['message_1_feedback', 'love'],
     ['message_1_category', 'x'.repeat(101)],
     ['message_1_category', 3],

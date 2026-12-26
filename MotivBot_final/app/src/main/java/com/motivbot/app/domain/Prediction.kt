@@ -150,12 +150,15 @@ object PredictionRequestBuilder {
 data class PredictionResponse(
     val emotions: Map<String, Double>,
     val messages: List<Message>,
+    /** Set when the model could not be reached and the messages are from [BackupMessages]; [emotions] is empty then. */
+    val backupReason: BackupReason? = null,
 ) {
     @Serializable
     data class Message(
         val text: String,
         val category: String,
-        val score: Double,
+        /** The pipeline's score; null for a backup message. */
+        val score: Double?,
         val author: String? = null,
     )
 

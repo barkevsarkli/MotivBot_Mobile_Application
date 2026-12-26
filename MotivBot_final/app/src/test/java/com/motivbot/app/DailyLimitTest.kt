@@ -70,11 +70,18 @@ class DailyLimitTest {
     @Test
     fun aFailedAnalysisDoesNotUseUpATurn() {
         val store = InMemorySessionStore()
-        val viewModel = viewModel(store, StubService.failure(MotivBotApiError.Offline)) { at("2026-12-17T10:00") }
+        val viewModel = viewModel(store, StubService.failure(MotivBotApiError.Decoding)) { at("2026-12-17T10:00") }
         viewModel.submitForAnalysis()
         assertTrue(viewModel.analysisPhase is AnalysisPhase.Failed)
         assertEquals(3, viewModel.analysesLeftToday)
         assertTrue(store.analysisTimes.isEmpty())
+    }
+
+    @Test
+    fun backupMessagesUseUpATurn() {
+        val viewModel = viewModel(InMemorySessionStore(), StubService.failure(MotivBotApiError.QuotaExceeded)) { at("2026-12-17T10:00") }
+        viewModel.submitForAnalysis()
+        assertEquals(2, viewModel.analysesLeftToday)
     }
 
     @Test
@@ -117,12 +124,6 @@ class DailyLimitTest {
         assertFalse(MotivBotApiError.QuotaExceeded.isRetryable)
         assertTrue(AnalysisError.DailyQuotaReached.isOverForToday)
         assertFalse(AnalysisError.ServiceBusy.isOverForToday)
-
-        val store = InMemorySessionStore()
-        val viewModel = viewModel(store, StubService.failure(MotivBotApiError.QuotaExceeded)) { at("2026-12-17T10:00") }
-        viewModel.submitForAnalysis()
-        assertEquals(AnalysisPhase.Failed(AnalysisError.DailyQuotaReached), viewModel.analysisPhase)
-        assertEquals(3, viewModel.analysesLeftToday)
     }
 
     @Test

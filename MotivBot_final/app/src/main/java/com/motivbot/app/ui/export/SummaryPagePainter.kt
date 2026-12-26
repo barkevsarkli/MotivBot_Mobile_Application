@@ -65,7 +65,8 @@ class SummaryPagePainter(context: Context, private val summary: ResultSummary) {
         if (canvas != null) fillRect(canvas, 0f, y, contentWidth, 1f, colors.stroke.toArgb())
         y += 1f + BLOCK_SPACING
         if (summary.elevatedRisk) y += support(canvas, y) + BLOCK_SPACING
-        y += dimensions(canvas, y) + BLOCK_SPACING
+        // Empty for backup messages, which come without the model's estimates.
+        if (summary.dimensions.isNotEmpty()) y += dimensions(canvas, y) + BLOCK_SPACING
         if (summary.messages.isNotEmpty()) y += messages(canvas, y) + BLOCK_SPACING
         y += disclaimer(canvas, y) + BLOCK_SPACING
         y += text(canvas, string(R.string.export_footer), 0f, y, contentWidth, paint(8f, colors.textSecondary.toArgb()), center = true)

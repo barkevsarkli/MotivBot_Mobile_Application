@@ -64,6 +64,7 @@ class ResultRecordTest {
                 "Self_Esteem_Issue", "Self_Esteem_Issue_level",
                 "Positive_Affect", "Positive_Affect_level",
                 "Negative_Affect", "Negative_Affect_level",
+                "message_source", "backup_reason",
                 "message_1", "message_1_category", "message_1_relevance", "message_1_feedback",
                 "message_2", "message_2_category", "message_2_relevance", "message_2_feedback",
                 "message_3", "message_3_category", "message_3_relevance", "message_3_feedback",
@@ -80,6 +81,8 @@ class ResultRecordTest {
         assertEquals("0.88", record.text("Anxiety_Fear_Worry"))
         assertEquals("High", record.text("Anxiety_Fear_Worry_level"))
         assertEquals("No", record.text("Self_Esteem_Issue_level"))
+        assertEquals("model", record.text("message_source"))
+        assertEquals(JsonNull, record["backup_reason"])
         assertEquals(JsonPrimitive(4), record["sam_pre_valence"])
         assertEquals(JsonPrimitive(6), record["sam_pre_arousal"])
         assertEquals(JsonPrimitive(3), record["sam_pre_dominance"])

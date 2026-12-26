@@ -227,4 +227,5 @@
     <string name="loading_day_done_subtitle">Uygulamayı şimdi kapatabilirsiniz; yarın görüşmek üzere.</string>
     <string name="error_daily_limit">Bugünkü %1$d analiz hakkınızın hepsini kullandınız. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.</string>
     <string name="error_daily_quota">Bugünlük işlemlerimizi tamamladık: analiz servisi günlük kullanım sınırına ulaştı. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.</string>
+    <string name="backup_messages_note">Analiz servisine şu anda ulaşılamadı. Bu sözler, anket yanıtlarınıza göre uygulamadaki hazır sözler arasından seçildi.</string>
 </resources>

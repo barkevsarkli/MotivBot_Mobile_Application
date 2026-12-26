@@ -260,13 +260,13 @@ class WellBeingViewModelTest {
     }
 
     @Test
-    fun unreachableServerKeepsUserWaitingWithError() {
-        val viewModel = answeredViewModel(StubService.failure(MotivBotApiError.Offline))
+    fun anUnreadableAnswerKeepsUserWaitingWithError() {
+        val viewModel = answeredViewModel(StubService.failure(MotivBotApiError.Decoding))
         val screen = viewModel.currentScreen
 
         viewModel.submitForAnalysis()
 
-        assertEquals(AnalysisPhase.Failed(AnalysisError.Offline), viewModel.analysisPhase)
+        assertEquals(AnalysisPhase.Failed(AnalysisError.Unexpected), viewModel.analysisPhase)
         assertNull(viewModel.prediction)
         assertEquals(screen, viewModel.currentScreen)
     }
@@ -282,16 +282,14 @@ class WellBeingViewModelTest {
             MotivBotApiError.InvalidInput("Value 5 is less than minimum value 10.") to AnalysisError.Unexpected,
         )
         for ((error, expected) in cases) {
-            val viewModel = answeredViewModel(StubService.failure(error))
-            viewModel.submitForAnalysis()
-            assertEquals("$error", AnalysisPhase.Failed(expected), viewModel.analysisPhase)
+            assertEquals("$error", expected, error.analysisError)
         }
     }
 
     @Test
     fun retryAfterFailureShowsResult() {
         val service = StubService(
-            listOf(Result.failure(MotivBotApiException(MotivBotApiError.Offline)), Result.success(Fixture.response())),
+            listOf(Result.failure(MotivBotApiException(MotivBotApiError.Decoding)), Result.success(Fixture.response())),
         )
         val viewModel = answeredViewModel(service)
         viewModel.submitForAnalysis()

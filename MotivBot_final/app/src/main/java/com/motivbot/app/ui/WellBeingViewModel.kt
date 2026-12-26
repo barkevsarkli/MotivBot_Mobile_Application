@@ -20,6 +20,8 @@ import com.motivbot.app.domain.AnalysisError
 import com.motivbot.app.domain.AnswerValue
 import com.motivbot.app.domain.AppScreen
 import com.motivbot.app.domain.CsvBuilder
+import com.motivbot.app.domain.BackupMessages
+import com.motivbot.app.domain.BackupReason
 import com.motivbot.app.domain.DailyLimit
 import com.motivbot.app.domain.MotivBotApiException
 import com.motivbot.app.domain.PipelineLanguage
@@ -49,6 +51,7 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.random.Random
 
 /** Writes and removes the shared CSV (SurveyAnswers.csv). */
 interface CsvSink {
@@ -69,6 +72,8 @@ class WellBeingDependencies(
     val now: () -> Long = System::currentTimeMillis,
     /** The time zone that decides when a day starts, for the daily limit. */
     val zone: () -> ZoneId = ZoneId::systemDefault,
+    /** Picks the backup messages. */
+    val random: Random = Random.Default,
 )
 
 /** A saved, unfinished assessment the UI can offer to continue. */
@@ -108,6 +113,7 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     private val saveDelayMillis = dependencies.saveDelayMillis
     private val now = dependencies.now
     private val zone = dependencies.zone
+    private val random = dependencies.random
     val localization = dependencies.localization
 
     val sections: List<TestSection> = TestData.sections
@@ -196,7 +202,7 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     var sessionId: String? = null
         private set
 
-    /** Shows the support card: PHQ-9 item 9 above "not at all", or a likely presence of depression in the text. */
+    /** Shows the support card; see [isElevatedRisk]. */
     var elevatedRisk by mutableStateOf(false)
         private set
 
@@ -498,7 +504,8 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
 
     /**
      * Sends the answers to the pipeline and shows the result screen. The service retries while the Space
-     * wakes up. On failure the user stays on the loading screen with a retry option.
+     * wakes up. When the model still cannot be reached, the result shows backup messages chosen from the
+     * questionnaires. On any other failure the user stays on the loading screen with a retry option.
      */
     fun submitForAnalysis() {
         if (analysisPhase.isInProgress) return
@@ -527,12 +534,27 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
                 throw cancellation
             } catch (exception: MotivBotApiException) {
                 analysisJob = null
-                analysisPhase = AnalysisPhase.Failed(exception.error.analysisError)
+                val reason = exception.error.backupReason
+                if (reason == null) {
+                    analysisPhase = AnalysisPhase.Failed(exception.error.analysisError)
+                } else {
+                    showResult(backupPrediction(request, reason), request)
+                }
             } catch (_: Exception) {
                 analysisJob = null
                 analysisPhase = AnalysisPhase.Failed(AnalysisError.Unexpected)
             }
         }
+    }
+
+    private fun backupPrediction(request: PredictionRequest, reason: BackupReason): PredictionResponse {
+        val group = BackupMessages.group(
+            selfHarmItem = request.selfHarmItem,
+            phq9Total = request.phq9Score,
+            gad7Total = ResultRecord.gad7Total(answers) ?: 0,
+            rsesTotal = request.rsesScore,
+        )
+        return BackupMessages.prediction(group, localization.currentLanguage, reason, random)
     }
 
     private fun apply(progress: PredictionProgress) {
@@ -852,7 +874,14 @@ class WellBeingViewModel @Inject constructor(dependencies: WellBeingDependencies
     }
 
     companion object {
+        /**
+         * PHQ-9 item 9 above "not at all", or a likely presence of depression in the text. Without the
+         * model's estimate (backup messages) the PHQ-9 total stands in for the text.
+         */
         fun isElevatedRisk(prediction: PredictionResponse, request: PredictionRequest): Boolean {
+            if (prediction.backupReason != null) {
+                return request.selfHarmItem >= 1 || request.phq9Score >= BackupMessages.PHQ9_CUTOFF
+            }
             val depression = prediction.probability(WellBeingDimension.Depression) ?: 0.0
             return request.selfHarmItem >= 1 || depression >= PredictionResponse.PRESENT_THRESHOLD
         }

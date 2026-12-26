@@ -7,7 +7,7 @@ import java.time.ZoneId
 /**
  * How many analyses one participant (this phone) may run a day. The study gives each participant
  * [ANALYSES_PER_DAY]. A day is the phone's calendar day, so the count starts again at midnight. Only
- * analyses that reached a result count; a failed or retried one does not.
+ * analyses that reached a result count, also one with backup messages; a failed or retried one does not.
  *
  * The count is kept on the phone, so reinstalling the app or changing the phone's date resets it.
  */

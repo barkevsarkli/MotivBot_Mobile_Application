@@ -65,10 +65,12 @@ object CsvBuilder {
             append("${dimension.rawValue},${String.format(Locale.ROOT, "%.3f", probability)},${level.rawValue}\n")
         }
         append("elevated_risk,$elevatedRisk\n")
+        // Only for backup messages, so the file of an analysed session keeps the iOS layout.
+        prediction.backupReason?.let { append("message_source,backup\nbackup_reason,${it.rawValue}\n") }
 
         append("\nMessage category,Relevance,Message\n")
         for (message in prediction.messages) {
-            append("${cell(message.category)},${message.score},${cell(message.text)}\n")
+            append("${cell(message.category)},${message.score ?: ""},${cell(message.text)}\n")
         }
     }
 

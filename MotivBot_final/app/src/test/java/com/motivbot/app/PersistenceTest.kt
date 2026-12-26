@@ -256,7 +256,7 @@ class PersistenceTest {
     @Test
     fun failedAnalysisKeepsTheSessionForLater() {
         val store = InMemorySessionStore()
-        val viewModel = makeViewModel(service = StubService.failure(MotivBotApiError.Offline), store = store)
+        val viewModel = makeViewModel(service = StubService.failure(MotivBotApiError.Decoding), store = store)
         viewModel.emotionText = Fixture.TURKISH_TEXT
         viewModel.answers = Fixture.answers()
         viewModel.flushPendingSave()

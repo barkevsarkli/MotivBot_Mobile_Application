@@ -171,10 +171,15 @@ private fun Results(viewModel: WellBeingViewModel) {
 
         val prediction = viewModel.prediction
         if (prediction != null) {
+            // First, so nobody has to swipe through the messages or export anything to see it.
+            if (viewModel.elevatedRisk) SupportCard(Modifier.dsAppear(100))
             // The levels are only in the PDF / image summary, not on this screen.
             if (prediction.messages.isNotEmpty()) {
                 Messages(prediction.messages, viewModel::reactToMessage, Modifier.dsAppear(200))
                 CommentField(viewModel.messageComment, { viewModel.messageComment = it }, Modifier.dsAppear(275))
+            }
+            if (prediction.backupReason != null) {
+                InfoNote(stringResource(R.string.backup_messages_note), Modifier.padding(horizontal = DSSpacing.xxs).dsAppear(325))
             }
             InfoNote(stringResource(R.string.result_disclaimer), Modifier.padding(horizontal = DSSpacing.xxs).dsAppear(350))
         }
@@ -229,6 +234,25 @@ private fun Messages(
                 categoryTitle = { stringResource(it.titleRes) },
             ),
         ) { position, reaction -> onReact(order[position], reaction) }
+    }
+}
+
+/** Points to people who can help when the answers suggest an elevated risk. The export shows the same text. */
+@Composable
+private fun SupportCard(modifier: Modifier) {
+    val colors = DS.colors
+    val shape = RoundedCornerShape(DSRadius.medium)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(colors.careSoft, shape)
+            .border(1.dp, colors.care, shape)
+            .padding(DSSpacing.m)
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(DSSpacing.xs),
+    ) {
+        SectionTitle(stringResource(R.string.support_title))
+        Text(stringResource(R.string.support_body), style = DSFont.body, color = colors.textPrimary)
     }
 }
 

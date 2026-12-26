@@ -38,6 +38,21 @@ sealed interface MotivBotApiError {
             else -> false
         }
 
+    /**
+     * Why the backup messages are shown instead of an analysis, or null when they must not be: a request the
+     * pipeline rejected or an answer the app cannot read is a bug to fix, so it stays visible as an error.
+     */
+    val backupReason: BackupReason?
+        get() = when (this) {
+            Offline -> BackupReason.Offline
+            is Network -> BackupReason.Network
+            SpaceStarting, DeadlineExceeded -> BackupReason.ServiceStarting
+            RateLimited -> BackupReason.ServiceBusy
+            QuotaExceeded -> BackupReason.Quota
+            StreamEnded, is Http -> BackupReason.ServerError
+            is InvalidInput, Decoding -> null
+        }
+
     val analysisError: AnalysisError
         get() = when (this) {
             Offline, is Network -> AnalysisError.Offline

@@ -77,9 +77,7 @@ object ResultRecord {
         row["phq9_total"] = JsonPrimitive(request.phq9Score)
         row["attention_check"] = itemScore(PredictionRequestBuilder.ATTENTION_CHECK_QUESTION_ID, answers)?.let(::JsonPrimitive) ?: JsonNull
         putItems(row, "gad7", GAD7_QUESTION_IDS, answers)
-        row["gad7_total"] = GAD7_QUESTION_IDS.map { itemScore(it, answers) }
-            .takeIf { scores -> scores.none { it == null } }
-            ?.sumOf { it ?: 0 }?.let(::JsonPrimitive) ?: JsonNull
+        row["gad7_total"] = gad7Total(answers)?.let(::JsonPrimitive) ?: JsonNull
         // Raw option values (3 = strongly agree ... 0 = strongly disagree); the total reverses items 3, 5, 8, 9, 10.
         putItems(row, "rses", PredictionRequestBuilder.RSES_QUESTION_IDS, answers)
         row["rses_total"] = JsonPrimitive(request.rsesScore)
@@ -92,13 +90,17 @@ object ResultRecord {
             row["${dimension.rawValue}_level"] = probability?.let { prediction.level(dimension)?.rawValue }?.let(::JsonPrimitive) ?: JsonNull
         }
 
+        // Where the messages come from. Backup messages have no model scores, so the columns above are empty.
+        row["message_source"] = JsonPrimitive(if (prediction.backupReason == null) "model" else "backup")
+        row["backup_reason"] = prediction.backupReason?.rawValue?.let(::JsonPrimitive) ?: JsonNull
+
         // After the scores, because the number of messages varies. Each message is followed by its category,
         // the pipeline's score for it and the column for its like or dislike, which the reactions upload fills.
         prediction.messages.take(MAX_MESSAGES).forEachIndexed { index, message ->
             row[messageKey(index)] = JsonPrimitive(message.text.take(MAX_MESSAGE_LENGTH))
             row[messageCategoryKey(index)] = JsonPrimitive(message.category.take(MAX_CATEGORY_LENGTH))
             // NaN and infinity are outside the range too.
-            row[messageScoreKey(index)] = message.score.takeIf { it in -MAX_MESSAGE_SCORE..MAX_MESSAGE_SCORE }
+            row[messageScoreKey(index)] = message.score?.takeIf { it in -MAX_MESSAGE_SCORE..MAX_MESSAGE_SCORE }
                 ?.let(::JsonPrimitive) ?: JsonNull
             row[messageFeedbackKey(index)] = JsonNull
         }
@@ -168,6 +170,12 @@ object ResultRecord {
         ids.forEachIndexed { index, id ->
             row["${prefix}_${index + 1}"] = itemScore(id, answers)?.let(::JsonPrimitive) ?: JsonNull
         }
+    }
+
+    /** The GAD-7 total, 0 to 21, or null unless all seven items were answered. */
+    fun gad7Total(answers: List<UserAnswer>): Int? {
+        val scores = GAD7_QUESTION_IDS.mapNotNull { itemScore(it, answers) }
+        return if (scores.size == GAD7_QUESTION_IDS.size) scores.sum() else null
     }
 
     /** The score of the option chosen for question [id], or null if it was not answered. */
