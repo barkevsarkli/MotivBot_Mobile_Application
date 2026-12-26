@@ -19,7 +19,12 @@ struct SavedAnswer: Codable, Equatable {
 struct SavedSession: Codable, Equatable {
     static let currentVersion = 1
 
+    /// Raise it when `consent_body` changes what is stored, so nobody continues under the old text.
+    /// 2: the emotion text, the language and the comment are stored (the first consent text on iOS).
+    static let currentConsentVersion = 2
+
     enum Stage: String, Codable {
+        /// The pre-test or the emotion text: both come before the questionnaire.
         case emotionInput
         case questionnaire
         /// All questions were answered; the analysis had started.
@@ -34,6 +39,11 @@ struct SavedSession: Codable, Equatable {
     var sectionIndex: Int
     var questionIndex: Int
     var startedAt: Date
+    /// When the participant agreed to their results being stored.
+    var consentedAt: Date?
+    var consentVersion = SavedSession.currentConsentVersion
+    var preTest = SAMAnswers()
+    var preSelfEsteem = SelfEsteemAnswers()
 }
 
 /// The last result, kept until restart so it can still be exported after the app closes.
@@ -45,6 +55,19 @@ struct SavedResult: Codable, Equatable {
     var completedAt: Date
     var prediction: PredictionResponse
     var elevatedRisk: Bool
+    /// The row of this result in the study sheet, so a post-test finished after a relaunch joins it.
+    var sessionId: String?
+    /// Nil when no consent was given.
+    var consentedAt: Date?
+}
+
+/// When this phone's analyses reached a result, for `DailyLimit`.
+struct SavedUsage: Codable, Equatable {
+    static let currentVersion = 1
+
+    var version = SavedUsage.currentVersion
+    /// Oldest first.
+    var analysedAt: [Date]
 }
 
 extension UserAnswer {
@@ -87,6 +110,10 @@ protocol SessionStoring {
     func loadResult() -> SavedResult?
     func saveResult(_ result: SavedResult)
     func deleteResult()
+
+    /// Kept apart from the session, so a restart does not clear it.
+    func loadAnalysisTimes() -> [Date]
+    func saveAnalysisTimes(_ times: [Date])
 }
 
 /// JSON files in Application Support, readable only while the device is unlocked and excluded from backup.
@@ -112,6 +139,7 @@ final class FileSessionStore: SessionStoring {
 
     private var sessionURL: URL { directory.appendingPathComponent("session.json") }
     private var resultURL: URL { directory.appendingPathComponent("result.json") }
+    private var usageURL: URL { directory.appendingPathComponent("usage.json") }
 
     func loadSession() -> SavedSession? {
         guard let session: SavedSession = load(sessionURL, version: SavedSession.currentVersion) else { return nil }
@@ -128,6 +156,12 @@ final class FileSessionStore: SessionStoring {
     func loadResult() -> SavedResult? { load(resultURL, version: SavedResult.currentVersion) }
     func saveResult(_ result: SavedResult) { save(result, to: resultURL) }
     func deleteResult() { try? FileManager.default.removeItem(at: resultURL) }
+
+    func loadAnalysisTimes() -> [Date] {
+        let usage: SavedUsage? = load(usageURL, version: SavedUsage.currentVersion)
+        return usage?.analysedAt ?? []
+    }
+    func saveAnalysisTimes(_ times: [Date]) { save(SavedUsage(analysedAt: times), to: usageURL) }
 
     private struct Header: Decodable { let version: Int }
 

@@ -8,8 +8,32 @@ The app supports **Turkish (`tr`) and Persian (`fa`) only**. English was removed
 
 ## Screens
 
-`viewModel.currentScreen: AppScreen`: `.emotionInput` (the first/welcome screen), `.questionnaire`, `.loading`, `.result`.
-This is unchanged.
+`viewModel.currentScreen: AppScreen`: `.emotionInput` (the first screen), `.questionnaire`, `.loading`, `.result`.
+`ContentView` puts three more screens in front of them, as in the Android app:
+
+- the welcome screen, until the participant starts;
+- the pre-test (`StateTestView`), while `currentScreen == .emotionInput` and `isPreTestDone` is false;
+- the post-test (`StateTestView`), while `currentScreen == .result` and `isTakingPostTest` is true.
+
+## Consent and daily limit
+
+| Read / call | Meaning |
+|---|---|
+| `viewModel.hasConsented`, `setConsent(_:)` | Start needs it, and nothing is uploaded without it. A restart clears it. |
+| `viewModel.analysesLeftToday` | 0 to 3. At 0 Start is disabled. `refreshDailyLimit()` runs when the app comes to the foreground. |
+
+A saved session without the current consent (`SavedSession.currentConsentVersion`), or past the emotion text without a
+complete pre-test, cannot be resumed. That includes every session saved by version 1.0.
+
+## Pre-test and post-test
+
+Nine pages: three SAM scales (1-9), then the six BSSES-6 items (1-7).
+
+| Read / call | Meaning |
+|---|---|
+| `preTest`, `preSelfEsteem`, `postTest`, `postSelfEsteem` | The answers, nil until chosen. |
+| `ratePreTest`, `ratePreSelfEsteem`, `finishPreTest()`, `reopenPreTest()` | `finishPreTest()` does nothing until every page has an answer. |
+| `continueToPostTest()`, `ratePostTest`, `ratePostSelfEsteem`, `leavePostTest()`, `finishPostTest()` | `finishPostTest()` completes the session (`isCompleted`). |
 
 ## Language
 
@@ -67,11 +91,14 @@ result is kept until `restartAssessment()`. `submittedRequest` and `csvFileURL` 
 |---|---|
 | `.offline` | `error_server_unreachable` |
 | `.serviceWakingUp` | `error_model_loading` |
-| `.serviceBusy` | `error_service_busy` (new: rate limit or exhausted ZeroGPU quota) |
+| `.serviceBusy` | `error_service_busy` (rate limit) |
+| `.dailyLimitReached` | `error_daily_limit` (takes 3). No retry button: `isOverForToday` is true. |
+| `.dailyQuotaReached` | `error_daily_quota`. No retry button. |
 | `.unexpected` | `error_generic` |
 
-`error_invalid_input` is no longer used by code. `LoadingView.errorKey(for:)` was changed to return `error.messageKey`,
-and its `.modelStarting` case was renamed. Those were the only edits to view files (no visual change).
+When the model cannot be reached (`MotivBotAPIError.backupReason` is not nil), the app shows no error. It goes to
+`.result` with backup messages (`BackupMessages`, the same 75 texts as Android). In practice only the daily limit and
+`.unexpected` reach the screen as errors.
 
 Retries (backoff 1 s → 2 s → 4 s … within about 90 s) happen inside the service. The UI never retries on its own except
 through the retry button.
@@ -82,9 +109,19 @@ through the retry button.
 |---|---|
 | `viewModel.prediction` / `viewModel.elevatedRisk` | As before. `elevatedRisk` is now stored (it survives relaunch). |
 | `viewModel.resultSummary: ResultSummary?` | **Export model for PDF / image.** It has `date`, `language`, `dimensions: [DimensionResult]` (each with `dimension`, `level`, `titleKey`, `messageKey`, `tone`, and no percentages), `messages: [PredictionResponse.Message]` (`text`, `category`, `author?`), `elevatedRisk`, and `ResultSummary.disclaimerKey` (`result_disclaimer`). It contains no free text and no answers. |
+| `prediction.backupReason` | Not nil for backup messages. `emotions` is empty then, and `backup_messages_note` is shown. |
+| `reactToMessage(_:_:)`, `messageReactions` | Like (swipe right) or dislike (swipe left), keyed by the index in `prediction.messages`. The directions are the same in Persian. |
+| `setMessageComment(_:)`, `messageComment` | The optional comment, at most 2000 UTF-16 units. |
 | `PredictionResponse.Message.author: String?` | New. The quote's author, which can be shown as attribution. |
 
 `restartAssessment()` cancels a running analysis, then deletes the saved session, the last result and the CSV, and unlocks the language.
+
+## Uploads
+
+`FileResultUploader` queues each record in Application Support (`Uploads/`) and posts it to the study sheet: the result
+when it is shown, the likes and the comment on leaving the messages, and the post-test on completion. `ResultRecord`
+builds the same columns as Android; `StudyTests` compares them with `google-sheets/test/app-records.json`.
+The URL and token come from `MotivBot.local.xcconfig` (see `docs/google-sheets.md`). Without them nothing is uploaded.
 
 ## New localization keys (tr + fa, `/* MARK: integration */`)
 
@@ -95,6 +132,4 @@ through the retry button.
 
 1. **Gender "prefer not to say" = 0.5.** The Space only accepts `Erkek, Kadın, Male, Female, مرد, زن` and inserts the
    string into the model prompt. The app still sends `Non-binary`, which the Space **rejects**. This needs a Space change first.
-2. **CSV / research data.** The plan is to upload to a private HF Dataset through a small CPU Space. Consent, fields and
-   ownership are pending.
-3. **ZeroGPU quota.** Anonymous quota is per IP. No token will be embedded in the app.
+2. **ZeroGPU quota.** Anonymous quota is per IP. No token will be embedded in the app.

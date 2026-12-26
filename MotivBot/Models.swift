@@ -98,27 +98,13 @@ struct TestData {
                     id: 2,
                     textKey: "qa_2",
                     type: .singleChoice,
+                    // Shown as Female, Male, Prefer not to say. Ids and values keep the order of the strings,
+                    // so saved sessions and uploads mean the same.
                     options: [
-                        AnswerOption(id: 1, textKey: "qa_2_opt1", value: 1),
                         AnswerOption(id: 2, textKey: "qa_2_opt2", value: 2),
+                        AnswerOption(id: 1, textKey: "qa_2_opt1", value: 1),
                         AnswerOption(id: 3, textKey: "qa_2_opt3", value: 3)
                     ]
-                ),
-                Question(
-                    id: 5,
-                    textKey: "qa_5",
-                    type: .singleChoice,
-                    options: [
-                        AnswerOption(id: 1, textKey: "qa_5_opt1", value: 1),
-                        AnswerOption(id: 2, textKey: "qa_5_opt2", value: 0)
-                    ]
-                ),
-                // Asked, and required, only after "yes" to qa_5.
-                Question(
-                    id: 6,
-                    textKey: "qa_6",
-                    type: .freeText,
-                    showIf: QuestionCondition(questionId: 5, optionId: 1)
                 )
             ]
         ),
@@ -292,4 +278,12 @@ enum WellBeingDimension: String, CaseIterable, Identifiable {
         case (false, .high), (true, .no): return .care
         }
     }
+}
+
+// MARK: - Message reactions
+
+/// How the participant took one motivational message: a swipe right is a like, a swipe left a dislike.
+enum MessageReaction: String {
+    case like
+    case dislike
 }

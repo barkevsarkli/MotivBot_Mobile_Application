@@ -25,8 +25,6 @@ enum Fixture {
         var result: [UserAnswer] = [
             UserAnswer(sectionId: 1, questionId: 1, answerValue: .text(age)),
             UserAnswer(sectionId: 1, questionId: 2, answerValue: .option(option(2, value: genderValue))),
-            // "No" to the diagnosis question, so the treatment question is skipped.
-            UserAnswer(sectionId: 1, questionId: 5, answerValue: .option(option(5, value: 0))),
         ]
         for (index, value) in phq9.enumerated() {
             result.append(UserAnswer(sectionId: 2, questionId: 7 + index, answerValue: .option(option(7 + index, value: value))))
@@ -56,6 +54,31 @@ enum Fixture {
                        "Self_Esteem_Issue": 0.1, "Positive_Affect": 0.6, "Negative_Affect": 0.2],
             messages: []
         )
+    }
+
+    /// Valence 4, arousal 6, dominance 3.
+    static let preTest = SAMAnswers(valence: 4, arousal: 6, dominance: 3)
+    static let postTest = SAMAnswers(valence: 7, arousal: 5, dominance: 6)
+    /// The example from the scoring notes: answers 6 5 6 3 4 7 score 6 3 2 5 4 1, total 21.
+    static let preSelfEsteem = SelfEsteemAnswers([6, 5, 6, 3, 4, 7])
+    /// Answers 7 3 4 2 2 3 score 7 5 4 6 6 5, total 33.
+    static let postSelfEsteem = SelfEsteemAnswers([7, 3, 4, 2, 2, 3])
+}
+
+@MainActor
+extension WellBeingViewModel {
+    /// Answers the whole pre-test and moves on to the emotion text, as the pre-test screen does.
+    func completePreTest() {
+        SAMDimension.allCases.forEach { ratePreTest($0, Fixture.preTest[$0]!) }
+        SelfEsteemItem.allCases.forEach { ratePreSelfEsteem($0, Fixture.preSelfEsteem[$0]!) }
+        finishPreTest()
+    }
+
+    /// Answers the whole post-test, which completes the session.
+    func completePostTest() {
+        SAMDimension.allCases.forEach { ratePostTest($0, Fixture.postTest[$0]!) }
+        SelfEsteemItem.allCases.forEach { ratePostSelfEsteem($0, Fixture.postSelfEsteem[$0]!) }
+        finishPostTest()
     }
 }
 
@@ -267,65 +290,28 @@ struct WellBeingViewModelPredictionTests {
         #expect(!viewModel.elevatedRisk)
     }
 
-    @Test func messageSwipesAreRecordedInCSV() async throws {
-        let viewModel = makeViewModel(StubService(.success(try Fixture.response())))
-        await viewModel.submitForAnalysis()
-        let messages = try #require(viewModel.prediction?.messages)
-
-        viewModel.rateMessage(messages[0], liked: true)
-        viewModel.rateMessage(messages[1], liked: false)
-
-        #expect(viewModel.messageFeedback[messages[0]] == true)
-        #expect(viewModel.messageFeedback[messages[1]] == false)
-        #expect(viewModel.messageFeedback[messages[2]] == nil)
-        let csv = try String(contentsOf: try #require(viewModel.csvFileURL), encoding: .utf8)
-        #expect(csv.contains("Message category,Relevance,Message,Feedback"))
-        #expect(csv.contains(",liked\n"))
-        #expect(csv.contains(",disliked\n"))
-
-        viewModel.restartAssessment()
-        #expect(viewModel.messageFeedback.isEmpty)
-    }
-
-    @Test func reflectionNeedsAFeeling() async throws {
-        let viewModel = makeViewModel(StubService(.success(try Fixture.response())))
-        await viewModel.submitForAnalysis()
-
-        viewModel.reflectionText = "Biraz rahatladım"
-        viewModel.submitReflection()
-        #expect(!viewModel.canSubmitReflection)
-        #expect(!viewModel.isCompleted)
-
-        // The note stays optional.
-        viewModel.reflectionText = ""
-        viewModel.selectedFeelingIndex = 2
-        viewModel.submitReflection()
-        #expect(viewModel.isCompleted)
-    }
-
-    @Test func unreachableServerKeepsUserOnLoadingWithError() async {
-        let viewModel = makeViewModel(StubService(.failure(.offline)))
+    @Test(arguments: [MotivBotAPIError.decoding, .invalidInput("Value 5 is less than minimum value 10.")])
+    func errorsThatAreBugsKeepUserOnLoading(error: MotivBotAPIError) async {
+        let viewModel = makeViewModel(StubService(.failure(error)))
         viewModel.currentScreen = .loading
 
         await viewModel.submitForAnalysis()
 
-        #expect(viewModel.analysisPhase == .failed(.offline))
+        #expect(viewModel.analysisPhase == .failed(.unexpected))
         #expect(viewModel.prediction == nil)
         #expect(viewModel.currentScreen == .loading)
     }
 
     @Test(arguments: [
         (MotivBotAPIError.spaceStarting, AnalysisError.serviceWakingUp),
-        (.quotaExceeded, .serviceBusy),
+        (.quotaExceeded, .dailyQuotaReached),
         (.rateLimited, .serviceBusy),
         (.network(.timedOut), .offline),
         (.decoding, .unexpected),
-        (.invalidInput("Value 5 is less than minimum value 10."), .unexpected),
     ])
-    func mapsServiceErrorsToUserFacingErrors(error: MotivBotAPIError, expected: AnalysisError) async {
-        let viewModel = makeViewModel(StubService(.failure(error)))
-        await viewModel.submitForAnalysis()
-        #expect(viewModel.analysisPhase == .failed(expected))
+    func mapsServiceErrorsToUserFacingErrors(error: MotivBotAPIError, expected: AnalysisError) {
+        #expect(error.analysisError == expected)
+        #expect(expected.isOverForToday == (expected == .dailyQuotaReached))
     }
 
     @Test func ageMustBeValidToProceed() {
@@ -344,50 +330,26 @@ struct WellBeingViewModelPredictionTests {
         }
     }
 
-    /// Answers age and gender, then the diagnosis question with `diagnosisOptionId` (1 = yes, 2 = no).
-    private func answerDemographics(diagnosisOptionId: Int) -> WellBeingViewModel {
+    @Test func demographicsAskOnlyAgeAndGender() {
+        #expect(TestData.sections[0].questions.map(\.id) == [1, 2])
+        let keys = TestData.sections.flatMap(\.questions).map(\.textKey)
+        #expect(!keys.contains("qa_5"))
+        #expect(!keys.contains("qa_6"))
+    }
+
+    @Test func genderLeadsStraightToPHQ9() {
         let viewModel = WellBeingViewModel(service: StubService(.failure(.decoding)), store: InMemorySessionStore())
         viewModel.freeTextAnswer = "30"
         viewModel.nextQuestion()
         viewModel.selectOption(2)
         viewModel.nextQuestion()
-        #expect(viewModel.currentQuestion?.id == 5)
-        viewModel.selectOption(diagnosisOptionId)
-        viewModel.nextQuestion()
-        return viewModel
-    }
-
-    @Test func demographicsAskNoIncomeOrEducation() {
-        #expect(TestData.sections[0].questions.map(\.id) == [1, 2, 5, 6])
-    }
-
-    @Test func noDiagnosisSkipsTreatmentQuestion() {
-        let viewModel = answerDemographics(diagnosisOptionId: 2)
         #expect(viewModel.currentSectionIndex == 1)
         #expect(viewModel.currentQuestion?.id == 7)
-        #expect(!viewModel.answers.contains { $0.questionId == 6 })
-        #expect(viewModel.shownQuestionCount(in: viewModel.sections[0]) == 3)
-    }
-
-    @Test func diagnosisMakesTreatmentQuestionRequired() {
-        let viewModel = answerDemographics(diagnosisOptionId: 1)
-        #expect(viewModel.currentQuestion?.id == 6)
-        viewModel.freeTextAnswer = "  "
-        #expect(!viewModel.canProceedQuestion)
-        viewModel.freeTextAnswer = "Bireysel psikoterapi"
-        #expect(viewModel.canProceedQuestion)
-        viewModel.nextQuestion()
-        #expect(viewModel.currentQuestion?.id == 7)
-    }
-
-    @Test func goingBackPastSkippedQuestionReturnsToDiagnosis() {
-        let viewModel = answerDemographics(diagnosisOptionId: 2)
-        viewModel.previousQuestion()
-        #expect(viewModel.currentQuestion?.id == 5)
         #expect(viewModel.answers.map(\.questionId) == [1, 2])
+        #expect(viewModel.shownQuestionCount(in: viewModel.sections[0]) == 2)
 
-        viewModel.selectOption(1)
-        viewModel.nextQuestion()
-        #expect(viewModel.currentQuestion?.id == 6)
+        viewModel.previousQuestion()
+        #expect(viewModel.currentSectionIndex == 0)
+        #expect(viewModel.currentQuestion?.id == 2)
     }
 }

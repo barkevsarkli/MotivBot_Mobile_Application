@@ -5,6 +5,7 @@
 # Usage:
 #   ./run_ios.sh                        # default simulator: iPhone 17
 #   SIMULATOR="iPhone 16 Pro" ./run_ios.sh
+#   UPLOADS=0 ./run_ios.sh              # do not send results to the study sheet
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -33,14 +34,26 @@ echo "Booting $SIMULATOR ($SIM_ID)"
 xcrun simctl boot "$SIM_ID" 2>/dev/null || true
 open -a Simulator
 
-# 3. Build
+# 3. Study sheet: use the Android app's URL and token (docs/google-sheets.md). The file is ignored by git.
+LOCAL_PROPERTIES="$ROOT/MotivBot_final/local.properties"
+LOCAL_CONFIG="$ROOT/MotivBot.local.xcconfig"
+if [[ ! -f "$LOCAL_CONFIG" && -f "$LOCAL_PROPERTIES" ]]; then
+    # "//" starts a comment in an xcconfig file, so the URL is written as https:/$()/...
+    (umask 077; sed -n -E '/^MOTIVBOT_RESULTS_(URL|TOKEN)=/{ s/=/ = /; s|://|:/$()/|; p; }' "$LOCAL_PROPERTIES" > "$LOCAL_CONFIG")
+fi
+UPLOAD_SETTINGS=()
+if [[ "${UPLOADS:-1}" == "0" ]]; then
+    UPLOAD_SETTINGS=(MOTIVBOT_RESULTS_URL=)
+fi
+
+# 4. Build
 echo "Building MotivBot..."
 xcodebuild -project "$ROOT/MotivBot.xcodeproj" -scheme MotivBot -configuration Debug \
-    -destination "id=$SIM_ID" -derivedDataPath "$DERIVED_DATA" build -quiet
+    -destination "id=$SIM_ID" -derivedDataPath "$DERIVED_DATA" ${UPLOAD_SETTINGS[@]+"${UPLOAD_SETTINGS[@]}"} build -quiet
 
 APP="$DERIVED_DATA/Build/Products/Debug-iphonesimulator/MotivBot.app"
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
 
-# 4. Install and launch
+# 5. Install and launch
 xcrun simctl install "$SIM_ID" "$APP"
 xcrun simctl launch --terminate-running-process "$SIM_ID" "$BUNDLE_ID"

@@ -20,7 +20,10 @@ struct ResultSummaryPage: View {
                 support
             }
 
-            dimensions
+            // Empty for backup messages, which come without the model's estimates.
+            if !summary.dimensions.isEmpty {
+                dimensions
+            }
             if !summary.messages.isEmpty {
                 messages
             }

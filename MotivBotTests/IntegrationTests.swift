@@ -153,6 +153,10 @@ final class InMemorySessionStore: SessionStoring {
     func loadResult() -> SavedResult? { result }
     func saveResult(_ result: SavedResult) { self.result = result }
     func deleteResult() { result = nil }
+
+    var analysisTimes: [Date] = []
+    func loadAnalysisTimes() -> [Date] { analysisTimes }
+    func saveAnalysisTimes(_ times: [Date]) { analysisTimes = times }
 }
 
 @MainActor
@@ -330,7 +334,7 @@ struct MotivBotAPIServiceTests {
             try await makeService(transport).predict(validRequest()) { _ in }
         }
         #expect(transport.submitCount == 1)
-        #expect(MotivBotAPIError.quotaExceeded.analysisError == .serviceBusy)
+        #expect(MotivBotAPIError.quotaExceeded.analysisError == .dailyQuotaReached)
     }
 
     @Test func validatesBeforeSending() async {
@@ -437,6 +441,7 @@ struct LanguageLockTests {
 
     @Test func languageStaysLockedThroughTheQuestionnaireUntilRestart() {
         let viewModel = makeViewModel()
+        viewModel.completePreTest()
         viewModel.emotionText = "Bugün kendimi çok yorgun hissediyorum."
         viewModel.submitEmotionAndProceed()
         #expect(viewModel.currentScreen == .questionnaire)
@@ -485,7 +490,8 @@ struct PersistenceTests {
 
     private func session(startedAt: Date = Date()) -> SavedSession {
         SavedSession(language: .persian, emotionText: persianText, answers: [SavedAnswer(sectionId: 1, questionId: 1, value: .text("30"))],
-                     stage: .questionnaire, sectionIndex: 0, questionIndex: 1, startedAt: startedAt)
+                     stage: .questionnaire, sectionIndex: 0, questionIndex: 1, startedAt: startedAt,
+                     consentedAt: startedAt, preTest: Fixture.preTest, preSelfEsteem: Fixture.preSelfEsteem)
     }
 
     @Test func fileStoreRoundTripsAndExcludesFromBackup() throws {
@@ -529,6 +535,8 @@ struct PersistenceTests {
         let store = FileSessionStore(directory: temporaryDirectory())
         let first = WellBeingViewModel(service: StubService(.failure(.decoding)), store: store)
         first.localization.setLanguage(.persian)
+        first.setConsent(true)
+        first.completePreTest()
         first.emotionText = persianText
         first.submitEmotionAndProceed()
         first.freeTextAnswer = "30"
@@ -548,8 +556,13 @@ struct PersistenceTests {
         #expect(relaunched.localization.isLocked)
         #expect(relaunched.currentScreen == .questionnaire)
         #expect(relaunched.emotionText == persianText)
+        #expect(relaunched.hasConsented)
+        #expect(relaunched.preTest == Fixture.preTest)
+        #expect(relaunched.preSelfEsteem == Fixture.preSelfEsteem)
         #expect(relaunched.answers.count == 2)
-        #expect(relaunched.currentQuestion?.id == 5)
+        // Demographics end after gender, so the session resumes at the first PHQ-9 question.
+        #expect(relaunched.currentSectionIndex == 1)
+        #expect(relaunched.currentQuestion?.id == 7)
         #expect(relaunched.resumableSession == nil)
     }
 
@@ -570,6 +583,23 @@ struct PersistenceTests {
         var broken = session()
         broken.answers = [SavedAnswer(sectionId: 1, questionId: 2, value: .option(id: 99))]
         store.session = broken
+
+        let viewModel = WellBeingViewModel(service: StubService(.failure(.decoding)), store: store)
+        #expect(viewModel.resumableSession == nil)
+        #expect(store.session == nil)
+    }
+
+    /// A session saved before the diagnosis question (id 5) was removed cannot be resumed.
+    @Test func sessionWithRemovedDiagnosisAnswerIsDiscarded() {
+        let store = InMemorySessionStore()
+        var old = session()
+        old.answers = [
+            SavedAnswer(sectionId: 1, questionId: 1, value: .text("30")),
+            SavedAnswer(sectionId: 1, questionId: 2, value: .option(id: 2)),
+            SavedAnswer(sectionId: 1, questionId: 5, value: .option(id: 2)),
+        ]
+        old.questionIndex = 3
+        store.session = old
 
         let viewModel = WellBeingViewModel(service: StubService(.failure(.decoding)), store: store)
         #expect(viewModel.resumableSession == nil)

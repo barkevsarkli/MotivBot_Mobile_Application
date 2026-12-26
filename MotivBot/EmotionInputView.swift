@@ -5,7 +5,7 @@ struct EmotionInputView: View {
     @Environment(WellBeingViewModel.self) var viewModel
     @Environment(LocalizationManager.self) var localization
     @FocusState private var isEditorFocused: Bool
-    /// Back to the welcome screen. Offered only while the language can still change (nothing typed yet).
+    /// Back to the pre-test, which keeps its answers.
     var onBack: () -> Void = {}
 
     var body: some View {
@@ -28,15 +28,11 @@ struct EmotionInputView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top) {
             TopBar {
-                if viewModel.canChangeLanguage {
-                    GlassIconButton(systemImage: "chevron.backward", accessibilityLabel: localization.localizedString("back_button")) {
-                        isEditorFocused = false
-                        onBack()
-                    }
-                    .transition(.opacity)
+                GlassIconButton(systemImage: "chevron.backward", accessibilityLabel: localization.localizedString("back_button")) {
+                    isEditorFocused = false
+                    onBack()
                 }
             }
-            .animation(DSMotion.standard, value: viewModel.canChangeLanguage)
         }
         .safeAreaInset(edge: .bottom) {
             BottomActionBar {

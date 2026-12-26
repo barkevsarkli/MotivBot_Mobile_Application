@@ -1,2 +1,17 @@
 sdk.dir=/Users/<you>/Library/Android/sdk
-OPENAI_API_KEY=sk-your-key-here
+# Optional: point the app at another copy of the pipeline Space.
+# MOTIVBOT_API_BASE_URL=https://flightmaestro-motivbot-pipeline.hf.space
+
+# Study results: the Google Apps Script web app that stores each result in the study's Google Sheet,
+# and the token its TOKEN script property holds. See docs/google-sheets.md. Without a URL the app
+# uploads nothing.
+# MOTIVBOT_RESULTS_URL=https://script.google.com/macros/s/<deployment id>/exec
+# MOTIVBOT_RESULTS_TOKEN=...
+
+# Release signing for ./gradlew assembleRelease / bundleRelease. Keep the keystore outside the repo
+# and back it up: every update must be signed with the same key. The same names work as environment
+# variables on CI.
+# MOTIVBOT_KEYSTORE_FILE=/Users/<you>/Keystores/motivbot-release.jks
+# MOTIVBOT_KEYSTORE_PASSWORD=...
+# MOTIVBOT_KEY_ALIAS=motivbot
+# MOTIVBOT_KEY_PASSWORD=...

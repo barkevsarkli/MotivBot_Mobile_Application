@@ -23,16 +23,6 @@
 "qa_2_opt3" = "Belirtmek istemiyorum";
 "previous_button" = "Önceki";
 
-"qa_5" = "Daha önce bir ruh sağlığı çalışanınca konulmuş bir tanınız var mı? (Cevabınız 'evet' ise lütfen tanıyı yazınız)";
-"qa_5_opt1" = "Evet";
-"qa_5_opt2" = "Hayır";
-
-"qa_6" = "Daha önce psikolojik ve/veya psikiyatrik tedavi aldıysanız, ne tür tedavi/tedaviler aldınız? (Daha önce psikolojik ve/veya psikiyatrik tedavi almadıysanız bu soruyu boş bırakınız)";
-"qa_6_opt1" = "Bireysel psikoterapi";
-"qa_6_opt2" = "Grup psikoterapisi";
-"qa_6_opt3" = "İlaç tedavisi";
-"qa_6_opt4" = "Diğer (lütfen belirtiniz)";
-
 // PHQ-1 
 "section_b_title" = "Hasta Sağlığı Anketi";
 "section_b_description" = "Son bir hafta içinde aşağıdaki problemler sizi ne sıklıkta rahatsız etti?";
@@ -152,18 +142,7 @@
 "retry_button" = "Tekrar Dene";
 
 "result_title" = "Bugün paylaştıklarınız";
-"reflection_title" = "Son Düşünce";
-"reflection_question" = "Bu değerlendirmeden sonra kendinizi nasıl hissediyorsunuz?";
-"reflection_required_hint" = "Oturumu tamamlamak için birini seçin.";
-"reflection_optional" = "Düşüncelerinizi paylaşın (isteğe bağlı)";
-"reflection_placeholder" = "Düşüncelerinizi buraya yazın...";
-"submit_reflection" = "Oturumu Tamamla";
 
-"feeling_worse" = "Daha kötü";
-"feeling_same" = "Aynı";
-"feeling_slightly_better" = "Biraz iyi";
-"feeling_better" = "Daha iyi";
-"feeling_much_better" = "Çok iyi";
 
 "completion_title" = "Oturum Tamamlandı";
 "completion_message" = "Ruhsal sağlığınız üzerine düşünmeye zaman ayırdığınız için teşekkürler. Unutmayın, öz farkındalığa doğru attığınız her adım, büyümeye doğru atılmış bir adımdır.";
@@ -215,12 +194,11 @@
 "message_category_reframing" = "Başka bir bakış açısı";
 "message_category_action" = "Küçük bir adım";
 "message_category_other" = "Sizin için";
-"messages_swipe_hint" = "Beğenmediğiniz sözü sola, beğendiğinizi sağa kaydırın.";
-"message_like" = "Beğendim";
-"message_dislike" = "Beğenmedim";
-"messages_done_title" = "Tüm sözleri değerlendirdiniz";
-"messages_done_body" = "Geri bildiriminiz için teşekkürler.";
+"messages_swipe_hint" = "Beğendiğiniz sözü sağa, beğenmediğinizi sola kaydırın. Alttaki düğmeleri de kullanabilirsiniz.";
+"messages_done_title" = "Tüm sözleri okudunuz";
+"messages_done_body" = "Aşağıda bu sözlerin size nasıl hissettirdiğini paylaşabilirsiniz.";
 "messages_replay" = "Sözleri yeniden gör";
+"messages_swipe_info" = "Kaydırma ipucu";
 
 /* MARK: integration */
 "error_service_busy" = "Analiz servisi şu anda çok yoğun. Lütfen birkaç dakika sonra tekrar deneyin.";
@@ -235,8 +213,7 @@
 "welcome_tagline" = "Duygularınıza nazikçe bakmanız için kısa bir değerlendirme.";
 "welcome_expect_title" = "Sizi neler bekliyor";
 "welcome_expect_time" = "Yaklaşık 10 dakika sürer.";
-"welcome_expect_steps" = "Önce birkaç cümle yazacak, ardından kısa sorulara yanıt vereceksiniz.";
-"welcome_expect_once" = "Tek seferlik bir değerlendirmedir.";
+"welcome_expect_steps" = "Önce birkaç kısa soruyla şu anki hâlinizi işaretleyecek, sonra birkaç cümle yazıp kısa sorulara yanıt vereceksiniz.";
 "welcome_not_diagnosis" = "Bu bir tanı değildir; o anki hislerinize nazik bir bakıştır.";
 "welcome_language_label" = "Dil";
 "welcome_language_hint" = "Değerlendirme başladıktan sonra dil değiştirilemez.";
@@ -264,10 +241,73 @@
 "loading_failed_title" = "Biraz ara verelim";
 "loading_waking_banner" = "Servis bir süredir kullanılmadığı için uyanıyor. Bu bir dakika kadar sürebilir.";
 "export_title" = "Özetinizi kaydedin";
+"export_button" = "Özeti indir";
 "export_body" = "Seviyeleri, mesajları ve bilgilendirme notunu içeren tek sayfalık bir özet.";
-"export_pdf" = "PDF";
-"export_image" = "Görsel";
+"export_pdf_title" = "PDF olarak indir";
+"export_pdf_detail" = "A4 sayfa · Yazdırmaya uygun";
+"export_image_title" = "Görsel olarak indir";
+"export_image_detail" = "PNG · Paylaşmaya uygun";
 "export_failed" = "Özet hazırlanamadı. Lütfen tekrar deneyin.";
 "export_page_title" = "Değerlendirme özeti";
 "export_dimensions_title" = "Bugünkü görünüm";
 "export_footer" = "MotivBot ile oluşturuldu";
+
+/* MARK: study (the same texts as the Android app) */
+"message_like" = "Beğendim";
+"message_dislike" = "Beğenmedim";
+"message_comment_title" = "Yorumunuz (isteğe bağlı)";
+"message_comment_hint" = "Yorumunuz araştırma için kaydedilir. Lütfen adınızı veya iletişim bilgilerinizi yazmayın.";
+"message_comment_placeholder" = "Bu sözler hakkında ne düşünüyorsunuz?";
+"consent_title" = "Verileriniz";
+"consent_body" = "Bu uygulama bir araştırmanın parçasıdır. Başta ve sonda verdiğiniz duygu durumu ve özsaygı puanları, duygularınızı anlattığınız metin, kullandığınız dil, yaşınız, cinsiyetiniz, anket sorularına verdiğiniz yanıtlar, uygulamanın tahmin ettiği duygu durumu sonuçları, size önerilen motivasyon cümleleri, bu cümleleri beğenip beğenmediğiniz ve isterseniz yazdığınız yorum, araştırmacıların erişebildiği bir Google e-tablosuna kaydedilir. Yazdığınız metinlerde adınızı veya sizi tanıtacak bilgileri paylaşmayın. Adınız, e-postanız veya telefon numaranız alınmaz; her değerlendirme rastgele bir numarayla saklanır. Katılım gönüllüdür.";
+"consent_required_hint" = "Başlamak için aşağıdaki onay kutusunu işaretleyin.";
+"consent_agree" = "Okudum; verilerimin bu araştırma için saklanmasını kabul ediyorum.";
+"sam_pre_title" = "Başlamadan önce";
+"sam_pre_body" = "Şu anki hâlinizi önce üç kısa soruyla işaretleyin. Her soruda size en uygun figüre ya da aralarındaki noktalardan birine dokunun. Doğru ya da yanlış yanıt yoktur.";
+"sam_post_title" = "Son olarak";
+"sam_post_body" = "Mesajları okuduktan sonraki hâlinizi aynı sorularla işaretleyin. Şu an nasıl hissettiğinize göre seçin.";
+"sam_valence_title" = "Mutluluk";
+"sam_valence_question" = "Şu anda kendinizi nasıl hissediyorsunuz?";
+"sam_valence_1" = "Çok mutsuz";
+"sam_valence_3" = "Mutsuz";
+"sam_valence_5" = "Nötr";
+"sam_valence_7" = "Mutlu";
+"sam_valence_9" = "Çok mutlu";
+"sam_arousal_title" = "Duygusal enerji";
+"sam_arousal_question" = "Duygusal enerji açısından şu anda kendinizi nasıl hissediyorsunuz?";
+"sam_arousal_1" = "Çok sakin / uykulu";
+"sam_arousal_3" = "Sakin";
+"sam_arousal_5" = "Orta derecede uyanık";
+"sam_arousal_7" = "Heyecanlı";
+"sam_arousal_9" = "Çok heyecanlı";
+"sam_dominance_title" = "Kontrol";
+"sam_dominance_question" = "İçinde bulunduğunuz durum üzerinde ne kadar kontrolünüz olduğunu hissediyorsunuz?";
+"sam_dominance_1" = "Hiç kontrol yok";
+"sam_dominance_3" = "Az kontrol";
+"sam_dominance_5" = "Orta düzeyde kontrol";
+"sam_dominance_7" = "Yüksek kontrol";
+"sam_dominance_9" = "Tam kontrol";
+"sam_between" = "%1$@ ile %2$@ arası";
+"sam_hint" = "Bir figüre ya da aralarındaki noktalardan birine dokunun.";
+"sam_no_selection" = "Seçim yapılmadı";
+"sse_title" = "Özsaygı";
+"sse_body" = "Şimdi altı kısa ifadeye şu anda ne kadar katıldığınızı 1 (Hiç katılmıyorum) ile 7 (Tamamen katılıyorum) arasında işaretleyin.";
+"sse_1" = "Şu anda bedenimin görünüşünden memnunum.";
+"sse_2" = "Performansımla ilgili hayal kırıklığına uğramış veya sarsılmış hissediyorum.";
+"sse_3" = "Diğer insanların benimle ilgili ne düşündüğü konusunda endişeliyim.";
+"sse_4" = "Kendimi çekici hissetmiyorum.";
+"sse_5" = "İşlerimde başarılı olmadığımı hissediyorum.";
+"sse_6" = "Aptal gibi göründüğümden endişeliyim.";
+"sse_scale_1" = "Hiç katılmıyorum";
+"sse_scale_4" = "Ne katılıyorum ne katılmıyorum";
+"sse_scale_7" = "Tamamen katılıyorum";
+"sse_hint" = "Size en uygun sayıya dokunun.";
+"continue_to_post_test" = "Devam Et";
+"complete_session" = "Oturumu Tamamla";
+"welcome_daily_allowance" = "Günde en fazla %1$ld kez yapabilirsiniz. Bugün kalan hakkınız: %2$ld.";
+"welcome_daily_limit_reached" = "Bugünkü %1$ld analiz hakkınızın hepsini kullandınız. Yarın yeniden başlayabilirsiniz.";
+"loading_day_done_title" = "Bugünlük bu kadar";
+"loading_day_done_subtitle" = "Uygulamayı şimdi kapatabilirsiniz; yarın görüşmek üzere.";
+"error_daily_limit" = "Bugünkü %1$ld analiz hakkınızın hepsini kullandınız. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.";
+"error_daily_quota" = "Bugünlük işlemlerimizi tamamladık: analiz servisi günlük kullanım sınırına ulaştı. Yanıtlarınız bu telefonda kayıtlı; yarın uygulamayı açıp kaldığınız yerden devam edebilirsiniz.";
+"backup_messages_note" = "Analiz servisine şu anda ulaşılamadı. Bu sözler, anket yanıtlarınıza göre uygulamadaki hazır sözler arasından seçildi.";

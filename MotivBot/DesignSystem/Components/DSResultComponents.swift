@@ -88,60 +88,118 @@ enum MessageCategoryStyle: Int, CaseIterable {
 
     /// Validation, then reframing, then action, keeping the pipeline's order within a category.
     static func ordered(_ messages: [PredictionResponse.Message]) -> [PredictionResponse.Message] {
+        orderedIndices(messages).map { messages[$0] }
+    }
+
+    /// The positions in `messages` in the order of `ordered`, so the deck can report which message was rated.
+    static func orderedIndices(_ messages: [PredictionResponse.Message]) -> [Int] {
         messages.enumerated()
             .sorted { lhs, rhs in
                 let left = MessageCategoryStyle(category: lhs.element.category).rawValue
                 let right = MessageCategoryStyle(category: rhs.element.category).rawValue
                 return left == right ? lhs.offset < rhs.offset : left < right
             }
-            .map(\.element)
+            .map(\.offset)
     }
 }
 
 // MARK: - Message card
 
-/// A motivational message from the pipeline, tinted by its category.
+/// A motivational message from the pipeline as a large slide, tinted by its category.
+/// The category sits in a pill at the top, the message is set large, and the category symbol is repeated
+/// as a faint watermark in the bottom corner. Only a message with an author is styled as a quote
+/// (opening quote mark and "— Author"); without one it is plain text, so it never reads as an uncredited quote.
 struct MessageCard: View {
+    /// The smallest height of a slide. Longer messages and larger text sizes make it taller.
+    static let minHeight: CGFloat = 380
+
     let style: MessageCategoryStyle
     let categoryTitle: String
     let text: String
     let author: String?
 
+    /// The author to credit, or nil when the pipeline sent none (or only whitespace).
+    private var attribution: String? {
+        guard let name = author?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return name
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: DSSpacing.s) {
-            Label {
-                Text(categoryTitle)
-                    .font(DSFont.label)
-                    .dsTitleText()
-            } icon: {
-                Image(systemName: style.systemImage)
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(style.color)
+        let shape = RoundedRectangle(cornerRadius: DSRadius.slide, style: .continuous)
 
-            Text(text)
-                .font(DSFont.body)
-                .foregroundStyle(Color.dsTextPrimary)
-                .dsBodyText()
+        VStack(alignment: .leading, spacing: DSSpacing.l) {
+            categoryPill
 
-            if let author, !author.isEmpty {
-                Text(author)
-                    .font(DSFont.footnote)
-                    .foregroundStyle(Color.dsTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+            Spacer(minLength: 0)
+
+            VStack(alignment: .leading, spacing: DSSpacing.s) {
+                if attribution != nil {
+                    Image(systemName: "quote.opening")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(style.color.opacity(0.55))
+                        .accessibilityHidden(true)
+                }
+
+                Text(text)
+                    .font(DSFont.quote)
+                    .foregroundStyle(Color.dsTextPrimary)
+                    .dsBodyText()
+
+                if let attribution {
+                    Text(verbatim: "— \(attribution)")
+                        .font(DSFont.callout.weight(.medium))
+                        .foregroundStyle(Color.dsTextSecondary)
+                        .padding(.top, DSSpacing.xxs)
+                }
             }
+
+            Spacer(minLength: DSSpacing.xl)
         }
-        .dsCard(fill: style.softColor, stroke: style.color.opacity(0.18))
+        .padding(DSSpacing.l)
+        .frame(maxWidth: .infinity, minHeight: Self.minHeight, maxHeight: .infinity, alignment: .topLeading)
+        .background(alignment: .bottomTrailing) {
+            Image(systemName: style.systemImage)
+                .font(.system(size: 150, weight: .regular))
+                .foregroundStyle(style.color.opacity(0.08))
+                .offset(x: 28, y: 28)
+                .accessibilityHidden(true)
+        }
+        .background(
+            LinearGradient(colors: [style.softColor, Color.dsSurface], startPoint: .top, endPoint: .bottom),
+            in: shape
+        )
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(style.color.opacity(0.2), lineWidth: 1))
+        // One shadow for the whole slide, not one per layer (the watermark would cast its own).
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.08), radius: 20, y: 10)
         .accessibilityElement(children: .combine)
+    }
+
+    private var categoryPill: some View {
+        HStack(spacing: DSSpacing.xs) {
+            Image(systemName: style.systemImage)
+                .font(.system(.subheadline, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(categoryTitle)
+                .font(DSFont.label)
+                .dsTitleText()
+        }
+        .foregroundStyle(style.color)
+        .padding(.horizontal, DSSpacing.s)
+        .padding(.vertical, DSSpacing.xs)
+        .background(Color.dsSurface, in: Capsule())
+        .overlay(Capsule().strokeBorder(style.color.opacity(0.2), lineWidth: 1))
     }
 }
 
 // MARK: - Message deck
 
-/// The motivational messages as a stack of cards. Swiping right means the message was liked, left that it was not.
-/// The directions are physical, also in Persian. The buttons and the VoiceOver actions do the same as a swipe.
+/// The motivational messages as a stack of slides. Swiping right means the message was liked, left that it was
+/// not. The directions are physical, also in Persian. The buttons and the VoiceOver actions do the same.
 struct MessageDeck: View {
     struct Strings {
+        /// How to rate the cards. Also the VoiceOver hint of the top card.
         let hint: String
         let like: String
         let dislike: String
@@ -153,9 +211,10 @@ struct MessageDeck: View {
 
     let messages: [PredictionResponse.Message]
     let strings: Strings
-    let onRate: (PredictionResponse.Message, Bool) -> Void
+    /// Gets the message's place in `messages`.
+    let onReact: (Int, MessageReaction) -> Void
 
-    @State private var index: Int
+    @Binding private var index: Int
     @State private var offset: CGFloat = 0
     /// Locks a drag to horizontal or vertical on its first movement, so the page still scrolls over a card.
     @State private var isHorizontalDrag: Bool?
@@ -166,25 +225,22 @@ struct MessageDeck: View {
     private static let threshold: CGFloat = 110
     private static let flyDistance: CGFloat = 600
 
-    /// `startIndex` lets a deck that is shown again continue after the messages already rated.
-    init(messages: [PredictionResponse.Message], strings: Strings, startIndex: Int = 0, onRate: @escaping (PredictionResponse.Message, Bool) -> Void) {
+    init(
+        messages: [PredictionResponse.Message],
+        index: Binding<Int>,
+        strings: Strings,
+        onReact: @escaping (Int, MessageReaction) -> Void
+    ) {
         self.messages = messages
+        self._index = index
         self.strings = strings
-        self.onRate = onRate
-        _index = State(initialValue: min(startIndex, messages.count))
+        self.onReact = onReact
     }
 
     var body: some View {
         Group {
             if index < messages.count {
                 VStack(spacing: DSSpacing.m) {
-                    Text(strings.hint)
-                        .font(DSFont.footnote)
-                        .foregroundStyle(Color.dsTextSecondary)
-                        .multilineTextAlignment(.center)
-                        .dsBodyText()
-                        .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
                     cards
                     controls
                 }
@@ -199,29 +255,39 @@ struct MessageDeck: View {
     // MARK: Cards
 
     private var cards: some View {
+        // Every slide gets the height of the tallest one, so the deck does not jump between messages
+        // and the card behind always peeks out below the top one.
         ZStack {
-            ForEach(Array(messages.indices.filter { $0 == index || $0 == index + 1 }.reversed()), id: \.self) { position in
-                let isTop = position == index
+            ForEach(messages.indices, id: \.self) { position in
                 card(messages[position])
-                    .overlay(alignment: .top) {
-                        if isTop { stamp }
-                    }
-                    .scaleEffect(isTop ? 1 : 0.95, anchor: .bottom)
-                    .offset(x: isTop ? offset : 0, y: isTop ? 0 : DSSpacing.s)
-                    .rotationEffect(.degrees(isTop && !reduceMotion ? Double(offset / 20) : 0), anchor: .bottom)
-                    .opacity(isTop ? (isLeaving ? 0 : 1) : 0.6)
-                    .allowsHitTesting(isTop)
-                    .accessibilityHidden(!isTop)
-                    .accessibilityHint(isTop ? strings.hint : "")
-                    .accessibilityAction(named: strings.like) { rate(liked: true) }
-                    .accessibilityAction(named: strings.dislike) { rate(liked: false) }
-                    .simultaneousGesture(drag, including: isTop ? .all : .none)
-                    // The card that flew off is already off screen, so it leaves without a transition.
-                    .transition(.asymmetric(insertion: .opacity, removal: .identity))
             }
         }
-        .padding(.bottom, DSSpacing.s)
-        // Left and right stay physical in Persian; the cards themselves keep the language's direction.
+        .hidden()
+        .accessibilityHidden(true)
+        .overlay {
+            ZStack {
+                ForEach(Array(messages.indices.filter { $0 >= index && $0 <= index + 2 }.reversed()), id: \.self) { position in
+                    let depth = position - index
+                    let isTop = depth == 0
+                    card(messages[position])
+                        .scaleEffect(1 - CGFloat(depth) * 0.05, anchor: .bottom)
+                        .offset(x: isTop ? offset : 0, y: CGFloat(depth) * DSSpacing.s)
+                        .rotationEffect(.degrees(isTop && !reduceMotion ? Double(offset / 20) : 0), anchor: .bottom)
+                        .opacity(isTop ? (isLeaving ? 0 : 1) : 1 - Double(depth) * 0.3)
+                        .allowsHitTesting(isTop)
+                        .accessibilityHidden(!isTop)
+                        .accessibilityHint(isTop ? strings.hint : "")
+                        .accessibilityAction(named: strings.like) { react(.like) }
+                        .accessibilityAction(named: strings.dislike) { react(.dislike) }
+                        .simultaneousGesture(drag, including: isTop ? .all : .none)
+                        // The card that flew off is already off screen, so it leaves without a transition.
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                }
+            }
+        }
+        .overlay(alignment: .top) { reactionStamp }
+        .padding(.bottom, DSSpacing.l)
+        // The drag offset is physical, also in Persian; the cards themselves keep the language's direction.
         .environment(\.layoutDirection, .leftToRight)
     }
 
@@ -229,19 +295,6 @@ struct MessageDeck: View {
         let style = MessageCategoryStyle(category: message.category)
         return MessageCard(style: style, categoryTitle: strings.categoryTitle(style), text: message.text, author: message.author)
             .environment(\.layoutDirection, layoutDirection)
-    }
-
-    private var stamp: some View {
-        let liked = offset > 0
-        return Image(systemName: liked ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
-            .font(.system(.title3, weight: .semibold))
-            .foregroundStyle(liked ? Color.dsSteady : Color.dsTextSecondary)
-            .frame(width: DSSize.minTap, height: DSSize.minTap)
-            .background(Color.dsSurface, in: Circle())
-            .overlay(Circle().strokeBorder(Color.dsStroke, lineWidth: 1))
-            .offset(y: -DSSpacing.m)
-            .opacity(min(abs(offset) / Self.threshold, 1))
-            .accessibilityHidden(true)
     }
 
     private var drag: some Gesture {
@@ -259,7 +312,7 @@ struct MessageDeck: View {
                 guard isHorizontalDrag == true, !isLeaving else { return }
                 let distance = abs(offset) > Self.threshold ? offset : value.predictedEndTranslation.width
                 if abs(distance) > Self.threshold {
-                    rate(liked: distance > 0)
+                    react(distance > 0 ? .like : .dislike)
                 } else {
                     withAnimation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion)) { offset = 0 }
                 }
@@ -268,19 +321,45 @@ struct MessageDeck: View {
 
     // MARK: Controls
 
+    /// A thumb above the card that shows what the swipe will record, fading in as the card is dragged.
+    private var reactionStamp: some View {
+        let isLike = offset > 0
+        return Image(systemName: isLike ? "hand.thumbsup.fill" : "hand.thumbsdown.fill")
+            .foregroundStyle(isLike ? Color.dsSteady : Color.dsTextSecondary)
+            .frame(width: DSSize.minTap, height: DSSize.minTap)
+            .background(Color.dsSurface, in: Circle())
+            .overlay(Circle().strokeBorder(Color.dsStroke, lineWidth: 1))
+            .offset(y: -DSSpacing.m)
+            .opacity(isLeaving ? 0 : min(Double(abs(offset) / Self.threshold), 1))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Dislike on the left and like on the right, as the swipes, also in Persian. The dots sit in between.
     private var controls: some View {
-        HStack {
-            RateButton(systemImage: "hand.thumbsdown", tint: .dsTextSecondary, label: strings.dislike) { rate(liked: false) }
-            Spacer()
-            Text(verbatim: "\(index + 1) / \(messages.count)")
-                .font(DSFont.footnote)
-                .foregroundStyle(Color.dsTextSecondary)
-                .accessibilityHidden(true)
-            Spacer()
-            RateButton(systemImage: "hand.thumbsup", tint: .dsBrand, label: strings.like) { rate(liked: true) }
+        ZStack {
+            progressDots
+            HStack {
+                ReactionButton(systemImage: "hand.thumbsdown.fill", label: strings.dislike, isProminent: false) { react(.dislike) }
+                Spacer()
+                ReactionButton(systemImage: "hand.thumbsup.fill", label: strings.like, isProminent: true) { react(.like) }
+            }
+            .environment(\.layoutDirection, .leftToRight)
         }
-        .padding(.horizontal, DSSpacing.l)
-        .environment(\.layoutDirection, .leftToRight)
+        .padding(.horizontal, DSSpacing.xs)
+    }
+
+    /// One dot per message; the current one is a wider capsule. VoiceOver reads the card itself instead.
+    private var progressDots: some View {
+        HStack(spacing: 6) {
+            ForEach(messages.indices, id: \.self) { position in
+                Capsule()
+                    .fill(position == index ? Color.dsBrand : position < index ? Color.dsBrand.opacity(0.35) : Color.dsStroke)
+                    .frame(width: position == index ? 22 : 8, height: 8)
+            }
+        }
+        .animation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion), value: index)
+        .accessibilityHidden(true)
     }
 
     private var done: some View {
@@ -308,16 +387,18 @@ struct MessageDeck: View {
         .dsCard()
     }
 
-    // MARK: Rating
+    // MARK: Moving on
 
-    private func rate(liked: Bool) {
+    /// Records the reaction, flies the top card off to the right (like) or left (dislike) and shows the next one.
+    private func react(_ reaction: MessageReaction) {
         guard index < messages.count, !isLeaving else { return }
-        onRate(messages[index], liked)
+        onReact(index, reaction)
+        let direction: CGFloat = reaction == .like ? 1 : -1
         // With Reduce Motion the card fades out instead of flying off.
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .easeIn(duration: 0.25)) {
             isLeaving = true
             if !reduceMotion {
-                offset = liked ? Self.flyDistance : -Self.flyDistance
+                offset = direction * Self.flyDistance
             }
         } completion: {
             withAnimation(DSMotion.animation(DSMotion.soft, reduceMotion: reduceMotion)) {
@@ -329,22 +410,25 @@ struct MessageDeck: View {
     }
 }
 
-/// A round like or dislike button under the message deck.
-private struct RateButton: View {
+/// A large round like or dislike button under the deck. The like button is filled; the dislike button stays quiet.
+private struct ReactionButton: View {
+    static let size: CGFloat = 64
+
     let systemImage: String
-    let tint: Color
     let label: String
+    let isProminent: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(.title3, weight: .semibold))
+                .font(.system(.title2, weight: .semibold))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .foregroundStyle(tint)
-                .frame(width: DSSize.buttonMinHeight, height: DSSize.buttonMinHeight)
-                .background(Color.dsSurface, in: Circle())
-                .overlay(Circle().strokeBorder(Color.dsStroke, lineWidth: 1))
+                .foregroundStyle(isProminent ? Color.dsOnBrand : Color.dsTextSecondary)
+                .frame(width: Self.size, height: Self.size)
+                .background(isProminent ? Color.dsBrand : Color.dsSurface, in: Circle())
+                .overlay(Circle().strokeBorder(isProminent ? Color.clear : Color.dsStroke, lineWidth: 1))
+                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
                 .contentShape(Circle())
         }
         .buttonStyle(.dsPressable)
@@ -352,6 +436,30 @@ private struct RateButton: View {
         .accessibilityShowsLargeContentViewer {
             Label(label, systemImage: systemImage)
         }
+    }
+}
+
+// MARK: - Swipe tip
+
+/// The small pop-up that tells people they can swipe the cards. Shown once on its own, and again from the info button.
+struct SwipeTip: View {
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: DSSpacing.s) {
+            Image(systemName: "hand.draw")
+                .font(.system(.title3, weight: .semibold))
+                .foregroundStyle(Color.dsBrand)
+                .frame(width: 36, height: 36)
+                .background(Color.dsBrandSoft, in: Circle())
+                .accessibilityHidden(true)
+            Text(text)
+                .font(DSFont.callout)
+                .foregroundStyle(Color.dsTextPrimary)
+                .dsBodyText()
+                .frame(maxWidth: 240, alignment: .leading)
+        }
+        .padding(DSSpacing.m)
     }
 }
 
@@ -394,6 +502,7 @@ struct Banner: View {
 #Preview("Result components") {
     ScrollView {
         VStack(spacing: DSSpacing.m) {
+            MessageCard(style: .validation, categoryTitle: "Duygularınız geçerli", text: "Hiçbir şey sonsuza kadar sürmez.", author: "Matt Haig")
             MessageCard(style: .validation, categoryTitle: "Duygularınız geçerli", text: "Hissettikleriniz anlaşılır.", author: nil)
             Banner(kind: .info, text: "Analiz servisi uyanıyor.")
             Banner(kind: .notice, text: "Lütfen Türkçe yazın.")
@@ -407,16 +516,18 @@ struct Banner: View {
     ScrollView {
         MessageDeck(
             messages: PreviewFixtures.prediction.messages,
+            index: .constant(0),
             strings: MessageDeck.Strings(
-                hint: "Beğenmediğiniz sözü sola, beğendiğinizi sağa kaydırın.",
+                hint: "Diğer sözleri görmek için kartı kaydırın.",
                 like: "Beğendim",
                 dislike: "Beğenmedim",
-                doneTitle: "Tüm sözleri değerlendirdiniz",
-                doneBody: "Geri bildiriminiz için teşekkürler.",
+                doneTitle: "Tüm sözleri okudunuz",
+                doneBody: "Aşağıda bu sözlerin size nasıl hissettirdiğini paylaşabilirsiniz.",
                 replay: "Sözleri yeniden gör",
                 categoryTitle: { _ in "Duygularınız geçerli" }
-            )
-        ) { _, _ in }
+            ),
+            onReact: { _, _ in }
+        )
         .padding()
     }
     .background(AppBackground())

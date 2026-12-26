@@ -1,0 +1,5 @@
+// Build settings of the app target. The study sheet's URL and token are not in the repo: put them in
+// MotivBot.local.xcconfig (ignored by git; see docs/google-sheets.md). Without it the app uploads nothing.
+MOTIVBOT_RESULTS_URL =
+MOTIVBOT_RESULTS_TOKEN =
+#include? "MotivBot.local.xcconfig"

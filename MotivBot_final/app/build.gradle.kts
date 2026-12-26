@@ -9,20 +9,36 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-/**
- * The Swift original embedded the OpenAI key as a string literal in `OpenAIService.swift`.
- * Here it is read from `local.properties` (git-ignored) or the `OPENAI_API_KEY` environment
- * variable, so it never reaches version control.
- */
-val openAiApiKey: String = run {
-    val local = rootProject.file("local.properties")
-    val fromLocal = if (local.exists()) {
-        Properties().apply { local.inputStream().use(::load) }.getProperty("OPENAI_API_KEY")
-    } else {
-        null
-    }
-    fromLocal ?: System.getenv("OPENAI_API_KEY") ?: ""
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use(::load)
 }
+
+/** A setting from local.properties, or else from the environment (for CI). */
+fun setting(name: String): String? = localProperties.getProperty(name) ?: System.getenv(name)
+
+/**
+ * The MotivBot pipeline on Hugging Face Spaces, the same one the iOS app calls (`MotivBotAPIBaseURL`
+ * in Info.plist). Override it with `MOTIVBOT_API_BASE_URL` in local.properties or the environment.
+ */
+val apiBaseUrl: String = setting("MOTIVBOT_API_BASE_URL") ?: "https://flightmaestro-motivbot-pipeline.hf.space"
+
+/**
+ * The Google Apps Script web app that stores each result in the study's Google Sheet, and the shared
+ * token it checks (docs/google-sheets.md). Both are kept in local.properties, not in the repo.
+ * Without a URL the app uploads nothing.
+ */
+val resultsUrl: String = setting("MOTIVBOT_RESULTS_URL")?.trim().orEmpty()
+val resultsToken: String = setting("MOTIVBOT_RESULTS_TOKEN")?.trim().orEmpty()
+if (resultsUrl.isEmpty()) {
+    logger.warn("MOTIVBOT_RESULTS_URL is not set: this build will not upload results to the study sheet.")
+}
+
+/**
+ * The release keystore, which is kept outside the repo. Without these settings a release build is
+ * left unsigned. See local.properties.example.
+ */
+val releaseKeystore: File? = setting("MOTIVBOT_KEYSTORE_FILE")?.let(::file)?.takeIf { it.exists() }
 
 android {
     namespace = "com.motivbot.app"
@@ -32,16 +48,29 @@ android {
         applicationId = "com.motivbot.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 9
+        versionName = "2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "OPENAI_API_KEY", "\"$openAiApiKey\"")
-        buildConfigField("String", "OPENAI_BASE_URL", "\"https://api.openai.com/\"")
+        buildConfigField("String", "MOTIVBOT_API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "MOTIVBOT_RESULTS_URL", "\"$resultsUrl\"")
+        buildConfigField("String", "MOTIVBOT_RESULTS_TOKEN", "\"$resultsToken\"")
 
-        // tr / fa / en are the three bundled locales, matching the .lproj folders of the iOS app.
-        resourceConfigurations += setOf("en", "tr", "fa")
+        // Turkish is the default resource folder (res/values); Persian lives in res/values-fa.
+        // Like the iOS app, there is no English UI.
+        resourceConfigurations += setOf("tr", "fa")
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = setting("MOTIVBOT_KEYSTORE_PASSWORD")
+                keyAlias = setting("MOTIVBOT_KEY_ALIAS")
+                keyPassword = setting("MOTIVBOT_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -49,6 +78,7 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -69,13 +99,13 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
-}
-
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -99,23 +129,15 @@ dependencies {
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
 
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
-
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-    debugImplementation(libs.okhttp.logging)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.turbine)
-    testImplementation(libs.mockk)
     testImplementation(libs.okhttp.mockwebserver)
 
     androidTestImplementation(libs.androidx.junit)
