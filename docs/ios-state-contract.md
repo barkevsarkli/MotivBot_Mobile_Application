@@ -130,6 +130,9 @@ The URL and token come from `MotivBot.local.xcconfig` (see `docs/google-sheets.m
 
 ## Open questions
 
-1. **Gender "prefer not to say" = 0.5.** The Space only accepts `Erkek, Kadın, Male, Female, مرد, زن` and inserts the
-   string into the model prompt. The app still sends `Non-binary`, which the Space **rejects**. This needs a Space change first.
+1. **Gender "prefer not to say" = 0.5.** The apps send `Non-binary`, which the Space accepts since December 2026
+   (checked on 27 December 2026 with Turkish and Persian text). The Space inserts the string into the model prompt.
+   In a check with one text per language, the Turkish text scored lower with `Non-binary` than with `Kadın` or
+   `Erkek` (depression 0.70 against 0.81), and the Persian text scored about the same. Still open: compare more
+   texts, because the support card depends on the depression score.
 2. **ZeroGPU quota.** Anonymous quota is per IP. No token will be embedded in the app.

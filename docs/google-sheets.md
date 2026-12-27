@@ -88,7 +88,7 @@ self-esteem columns, each before and after side by side.
 | `rses_1` … `rses_10`, `rses_total` | Rosenberg self-esteem answers as chosen, 3 (strongly agree) to 0 (strongly disagree), and the total, 0–30, with items 3, 5, 8, 9 and 10 reversed |
 | `Anxiety_Fear_Worry`, `Depression_Hopelessness_Sadness`, `Self_Esteem_Issue`, `Positive_Affect`, `Negative_Affect` | The model's estimate for each dimension, 0–1 |
 | `…_level` | The same estimate as a level: `No` (< 0.25), `Low` (< 0.5) or `High` |
-| `message_source`, `backup_reason` | `model` when the messages come from the model. `backup` when the app could not reach it and showed its own messages, chosen from the questionnaire totals; the model's estimates and the message scores are empty then, and `backup_reason` says why: `offline`, `network`, `service_starting`, `service_busy`, `quota` or `server_error`. App 2.7 and later. Analyse `backup` rows separately: Özet and Ortalamalar do not leave them out |
+| `message_source`, `backup_reason` | `model` when the messages come from the model. `backup` when the app could not reach it and showed its own messages, chosen from the questionnaire totals; the model's estimates and the message scores are empty then, and `backup_reason` says why: `offline`, `network`, `service_starting`, `service_busy`, `quota` or `server_error`. App 2.7 and later. Analyse `backup` rows separately: Özet marks them, and the main averages in Ortalamalar include them, but its last table compares the two |
 | `message_1`, `message_2`, … | The suggested motivational sentences, in the order the pipeline returned them (the app shows them grouped by category, but the numbers follow the pipeline) |
 | `message_1_category`, `message_2_category`, … | The pipeline's category for the message with the same number, e.g. `Emotional Validation`, `Cognitive Reframing`, `Action-Oriented Encouragement` |
 | `message_1_relevance`, `message_2_relevance`, … | The pipeline's score for that message (about 2 to 4; higher means the pipeline found it a better match). App 2.1 filled the same columns |
@@ -162,13 +162,16 @@ data by hand:
   (stored as `message_N_text`). The single formula in A3 fills the table up to column BY. Then come six
   calculated columns (keys `fark_*`, `begenilen`, `begenilmeyen`): the change from before to after for the
   three SAM scales and the self-esteem total, and how many messages the participant liked and disliked.
-  The last two columns, CF and CG, are the `language` of the assessment and the `message_comment`; their own
-  formulas in CF3 and CG3 look them up in Results by the session ID and the name in row 2. To add a column, add its Results name in row 2 (and a label in
+  The last four columns, CF to CI, are the `language` of the assessment, the `message_comment`, the
+  `message_source` and the `backup_reason`; their own formulas in row 3 look them up in Results by the session
+  ID and the name in row 2. To add a column, add its Results name in row 2 (and a label in
   row 1) before the calculated columns and widen the `$A$2:$BY$2` range in A3.
 - **Özet** has one row per participant with the totals rather than the single answers: age and gender,
   the participant's own text, the PHQ-9, GAD-7 and RSES totals, whether the attention check was passed, SAM and self-esteem before,
   after and their change, the model's level and score for each dimension, and each message with its
-  category, score and the participant's like or dislike, and last the language and the comment. It reads Yanıtlar by the
+  category, score and the participant's like or dislike, and last the language, the comment, and whether the messages
+  came from the model or were backup messages (`Hazır söz`) and why. An empty `message_source` counts as `Model`,
+  because apps before 2.7 had no backup messages. It reads Yanıtlar by the
   names in its row 2.
 - **Özet TR** and **Özet FA** are Özet limited to the Turkish and the Persian assessments, with the same
   columns. Rows without a `language` (app 2.2 to 2.5 did not send it) are sorted by the script of their first
@@ -176,7 +179,8 @@ data by hand:
   in both of these tabs too.
 - **Ortalamalar** summarises Yanıtlar: participants, age and gender, failed attention checks, before and
   after averages for those who did both tests, the questionnaire totals, the model's estimates and the
-  share of liked messages. It refers to Yanıtlar by column letter, so adding a column to Yanıtlar means
+  share of liked messages. The last table compares sessions with messages from the model and with backup
+  messages. It refers to Yanıtlar by column letter, so adding a column to Yanıtlar means
   updating it too.
 
 Do not type into these tabs: the formulas would stop filling them. Rows in Results without `completed_at`
